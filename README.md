@@ -1,1 +1,125 @@
 # tfsa-planner
+
+A Streamlit app for planning a Canadian **TFSA** (Tax-Free Savings Account).
+
+**For illustration only. Not financial advice.**
+
+> **Everything is in Canadian dollars (CAD).** Contribution room, contributions, balances and
+> results are all CAD. Baseline mode uses only a ticker's price return, so CAD contributions
+> grow at that ticker's return.
+
+The calculations are deterministic (fixed formulas, no randomness). There is no database and no login.
+**This version assumes no withdrawals.**
+
+## Modes
+
+- **Baseline:** "What if I had put my full TFSA room into one ticker every year?" Each year's room is
+  invested on the first trading day of January, using adjusted prices (splits and dividends included).
+- **Custom history:** from your contribution history and today's balance, solves for the single
+  annual return you effectively earned.
+- **Future projection:** projects your balance forward from an assumed annual return and future
+  contributions. It also solves for the return needed to reach a target balance.
+- **Portfolio:** placeholder for future multi-asset logic.
+
+## Assumptions
+
+- **Eligibility:** your first eligible year is the later of the year you turned 18 and the year you
+  became a Canadian resident, and no earlier than 2009 (when the TFSA launched). The app's default
+  assumes you were a resident by 18, so change the year if you arrived later.
+- **Contribution room:** the official CRA annual limits for 2009-2027 are built into the app
+  (`tfsa_planner/core.py`). That's C$116,500 cumulative as of 2027.
+- **Future room (2028 onward):** held flat at **C$7,500/year**, the latest confirmed limit
+  (`FUTURE_ROOM_ASSUMPTION`). The real limit is indexed to inflation, rounded to the nearest $500,
+  and announced by CRA each November. Indexation has never lowered it, so 7,500 works as a
+  conservative floor. Add each new limit to the table when CRA announces it.
+- **Timing:** contributions are one lump sum per year at the start of the year, and returns compound annually.
+- **Current year:** when price data stops before Dec 31 (bundled files stop at the last complete
+  month), the final year is marked **year-to-date**. Its return covers only the elapsed part of the
+  year (e.g. 11 of 12 months through Nov 30) and is not annualized.
+- **Ticker currency:** Baseline applies a ticker's percentage return to CAD contributions. Prices
+  for US tickers (SPY, QQQ, NVDA) are shown in USD and labelled as such; exchange-rate changes are
+  not modelled.
+- **No withdrawals:** the app doesn't model withdrawals, or the contribution room that withdrawals give back.
+- **Not modelled:** fees, taxes on foreign dividends (e.g. US withholding tax) and over-contribution penalties.
+
+## Price data
+
+A few common tickers ship with the repo in `data/prices/`, so they work offline and don't depend
+on Yahoo Finance. Each file keeps only the prices the app uses: the adjusted close on the first and
+last trading day of each year.
+
+| Ticker | What |
+|---|---|
+| SPY | S&P 500 ETF |
+| QQQ | Nasdaq-100 ETF |
+| NVDA | NVIDIA |
+| XIU.TO | iShares S&P/TSX 60 ETF |
+| RY.TO | Royal Bank of Canada |
+
+The snapshots stop at the end of the **last complete month** (currently 2026-11-30). They're
+refreshed monthly: a month's data is added only after that month ends, so December 2026 arrives
+in January 2027.
+
+Any other ticker, or a year range the snapshots don't cover, is fetched live through `yfinance`.
+Each run takes its whole price series from one source, never a mix of bundled and live data.
+Yahoo recalculates adjusted closes back through history whenever a dividend is paid, so mixing the
+two would show a jump where they meet.
+Yahoo Finance sometimes rate-limits or blocks requests, especially from cloud servers.
+`data/prices/manifest.json` records the cutoff and when the snapshots were last updated. To refresh them, run:
+
+```bash
+python scripts/update_prices.py
+```
+
+## Profiles and privacy
+
+The repo is set up so that no personal data is ever committed:
+
+- `data/profiles/*.json` are **fictional demo profiles**. They're committed and safe to share.
+- `data/person.json` is **your real profile**. It's **gitignored** and stays on your machine. To
+  create it, run `cp data/person.example.json data/person.json` and edit the copy.
+- If `data/person.json` exists, it appears first in the sidebar as "(local only)". Fresh clones,
+  CI and public deployments only see the demo profiles.
+- A test fails if `data/person.json` is ever removed from `.gitignore`.
+
+Profiles only set default birth and eligibility years. Balances you type into the app aren't saved.
+
+## License
+
+The code is under the [MIT License](LICENSE). The bundled price data in `data/prices/` comes from
+Yahoo Finance, is included for illustration only, and isn't covered by the MIT license.
+
+## Run locally
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The tests cover the room rules, contribution schedules, solvers, the bundled price data and its
+month-end cutoff, profile privacy, and a headless run of every app mode (Streamlit `AppTest`). The tests never
+call Yahoo Finance. GitHub Actions runs them on every push and pull request
+(`.github/workflows/ci.yml`).
+
+## Project layout
+
+```
+app.py                      Streamlit UI
+tfsa_planner/core.py        TFSA room rules, schedules, simulations, solvers
+tfsa_planner/market_data.py Bundled CSV snapshots + live yfinance fallback
+tfsa_planner/profiles.py    Personal (local) and demo profiles
+data/prices/                Price snapshots + manifest.json
+data/profiles/              Demo profiles
+scripts/update_prices.py    Refresh price snapshots
+tests/                      pytest suite
+```
+
+Dependencies are pinned in `requirements.txt`.

@@ -1,0 +1,5 @@
+{
+  "name": "My TFSA profile",
+  "birth_year": 1995,
+  "notes": "Copy this file to data/person.json and edit it. data/person.json is gitignored and never committed."
+}

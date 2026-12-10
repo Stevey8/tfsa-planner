@@ -1,0 +1,280 @@
+"""Core TFSA math. All money amounts are in Canadian dollars (CAD).
+
+Current version assumes no withdrawals: money only goes in.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from .market_data import PriceHistory, get_price_history
+
+FIRST_TFSA_YEAR = 2009
+
+# Official CRA annual TFSA dollar limits (CAD).
+DEFAULT_TFSA_ROOM: dict[int, float] = {
+    2009: 5000,
+    2010: 5000,
+    2011: 5000,
+    2012: 5000,
+    2013: 5500,
+    2014: 5500,
+    2015: 10000,
+    2016: 5500,
+    2017: 5500,
+    2018: 5500,
+    2019: 6000,
+    2020: 6000,
+    2021: 6000,
+    2022: 6000,
+    2023: 6500,
+    2024: 7000,
+    2025: 7000,
+    2026: 7000,
+    2027: 7500,
+}
+
+LAST_CONFIRMED_ROOM_YEAR = max(DEFAULT_TFSA_ROOM)
+
+# Assumed annual room for every year after LAST_CONFIRMED_ROOM_YEAR: held flat at the
+# latest confirmed limit. The real limit is indexed to inflation (rounded to the nearest
+# $500) and has never been cut by indexation, so this is a conservative floor. CRA
+# announces each new limit in November; add it to the table above when it does.
+FUTURE_ROOM_ASSUMPTION = float(DEFAULT_TFSA_ROOM[LAST_CONFIRMED_ROOM_YEAR])
+
+
+@dataclass(frozen=True)
+class ContributionEvent:
+    year: int
+    amount: float
+
+
+def first_eligible_year(birth_year: int) -> int:
+    """The later of the TFSA launch year (2009) and the year the person turns 18."""
+    return max(FIRST_TFSA_YEAR, birth_year + 18)
+
+
+def contribution_room_for_year(year: int, assumptions: dict[int, float] | None = None) -> float:
+    """New room for `year`: user override, else the CRA table, else FUTURE_ROOM_ASSUMPTION."""
+    if assumptions:
+        overrides = {int(key): float(value) for key, value in assumptions.items()}
+        if year in overrides:
+            return overrides[year]
+    if year < FIRST_TFSA_YEAR:
+        return 0.0
+    if year in DEFAULT_TFSA_ROOM:
+        return float(DEFAULT_TFSA_ROOM[year])
+    return FUTURE_ROOM_ASSUMPTION
+
+
+def room_series(start_year: int, end_year: int, assumptions: dict[int, float] | None = None) -> pd.Series:
+    years = list(range(start_year, end_year + 1))
+    values = [contribution_room_for_year(year, assumptions) for year in years]
+    return pd.Series(values, index=years, dtype=float)
+
+
+def opening_catch_up_amount(first_year: int, start_year: int, assumptions: dict[int, float] | None = None) -> float:
+    if start_year < first_year:
+        return 0.0
+    return float(room_series(first_year, start_year, assumptions).sum())
+
+
+def build_custom_contribution_schedule(
+    first_year: int,
+    start_year: int,
+    end_year: int,
+    opening_amount: float | None = None,
+    annual_amount: float | None = None,
+    overrides: dict[int, float] | None = None,
+    assumptions: dict[int, float] | None = None,
+) -> list[ContributionEvent]:
+    schedule: list[ContributionEvent] = []
+    if start_year > end_year:
+        return schedule
+    resolved_opening = float(opening_amount) if opening_amount is not None else opening_catch_up_amount(first_year, start_year, assumptions)
+    resolved_annual = float(annual_amount) if annual_amount is not None else None
+    for year in range(start_year, end_year + 1):
+        if overrides and year in overrides:
+            amount = float(overrides[year])
+        elif year == start_year:
+            amount = resolved_opening
+        elif resolved_annual is not None:
+            amount = resolved_annual
+        else:
+            amount = contribution_room_for_year(year, assumptions)
+        schedule.append(ContributionEvent(year=year, amount=amount))
+    return schedule
+
+
+def parse_year_amount_overrides(raw_text: str) -> dict[int, float]:
+    if not raw_text.strip():
+        return {}
+    parsed = json.loads(raw_text)
+    if not isinstance(parsed, dict):
+        raise ValueError("Overrides must be a JSON object like {\"2024\": 7000}")
+    return {int(key): float(value) for key, value in parsed.items()}
+
+
+def trading_price_on_or_after(prices: pd.Series, date: pd.Timestamp) -> tuple[pd.Timestamp, float]:
+    eligible = prices[prices.index >= date]
+    if eligible.empty:
+        raise ValueError(f"No price available on or after {date.date()}.")
+    price_date = eligible.index[0]
+    return price_date, float(eligible.iloc[0])
+
+
+def year_end_price(prices: pd.Series, year: int) -> tuple[pd.Timestamp, float]:
+    year_prices = prices[prices.index.year == year]
+    if year_prices.empty:
+        raise ValueError(f"No market data available for year {year}.")
+    return year_prices.index[-1], float(year_prices.iloc[-1])
+
+
+def year_fraction(through: pd.Timestamp) -> float:
+    """Share of the calendar year covered up to `through` (Nov 30 -> 11/12)."""
+    return (through.month - 1 + through.day / through.days_in_month) / 12
+
+
+def simulate_baseline_investment(
+    ticker: str,
+    start_year: int,
+    end_year: int,
+    room_assumptions: dict[int, float] | None = None,
+    price_history: PriceHistory | None = None,
+) -> pd.DataFrame:
+    """Invest each year's full room (CAD) in `ticker` on the first trading day of the year.
+
+    Only the ticker's price return is used: contributions and balances are CAD.
+    If the data stops before Dec 31 of a year, that row is year-to-date: its return covers only
+    the elapsed fraction of the year (e.g. 11/12 through Nov 30) and is not annualized.
+    """
+    if start_year > end_year:
+        raise ValueError("start_year must be less than or equal to end_year.")
+    history = price_history or get_price_history(ticker, start_year, end_year)
+    prices = history.prices
+    through = history.data_through
+    shares = 0.0
+    rows: list[dict[str, Any]] = []
+    cumulative_contributions = 0.0
+    for year in range(start_year, end_year + 1):
+        contribution = contribution_room_for_year(year, room_assumptions)
+        start_date = pd.Timestamp(year=year, month=1, day=1)
+        buy_date, buy_price = trading_price_on_or_after(prices, start_date)
+        start_value = shares * buy_price
+        shares += contribution / buy_price
+        cumulative_contributions += contribution
+        value_date, end_price = year_end_price(prices, year)
+        end_value = shares * end_price
+        begin_value = start_value + contribution
+        yoy_return = np.nan if begin_value == 0 else (end_value - begin_value) / begin_value
+        is_partial = through is not None and through.year == year and through < pd.Timestamp(year=year, month=12, day=31)
+        fraction = year_fraction(through) if is_partial else 1.0
+        rows.append(
+            {
+                "year": year,
+                "contribution": contribution,
+                "buy_date": buy_date.date(),
+                "buy_price": buy_price,
+                "year_end_date": value_date.date(),
+                "year_end_price": end_price,
+                "cumulative_contributions": cumulative_contributions,
+                "shares": shares,
+                "year_end_value": end_value,
+                "year_over_year_return": yoy_return,
+                "is_partial_year": is_partial,
+                "year_fraction": fraction,
+                "period": f"YTD to {through.date()} ({round(fraction * 12, 1):g} of 12 months)" if is_partial else "Full year",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def solve_historical_annual_return(
+    contributions: list[ContributionEvent],
+    current_balance: float,
+    valuation_year: int,
+    lower: float = -0.99,
+    upper: float = 10.0,
+    tolerance: float = 1e-6,
+    max_iter: int = 500,
+) -> float:
+    def future_value(rate: float) -> float:
+        value = 0.0
+        for event in contributions:
+            years = valuation_year - event.year + 1
+            if years < 0:
+                continue
+            value += event.amount * ((1 + rate) ** years)
+        return value
+
+    low_value = future_value(lower)
+    high_value = future_value(upper)
+    if not (low_value <= current_balance <= high_value):
+        raise ValueError("Target balance is outside the solvable range for the selected parameters.")
+    low, high = lower, upper
+    for _ in range(max_iter):
+        mid = (low + high) / 2
+        mid_value = future_value(mid)
+        if abs(mid_value - current_balance) <= tolerance:
+            return mid
+        if mid_value < current_balance:
+            low = mid
+        else:
+            high = mid
+    return (low + high) / 2
+
+
+def project_balance(current_balance: float, annual_return: float, annual_contributions: list[float]) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    balance = float(current_balance)
+    for offset, contribution in enumerate(annual_contributions, start=1):
+        balance = (balance + float(contribution)) * (1 + annual_return)
+        rows.append(
+            {
+                "year_ahead": offset,
+                "contribution": float(contribution),
+                "projected_balance": balance,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def solve_future_return_for_target(
+    current_balance: float,
+    annual_contributions: list[float],
+    target_balance: float,
+    lower: float = -0.99,
+    upper: float = 10.0,
+    tolerance: float = 1e-6,
+    max_iter: int = 500,
+) -> float:
+    def final_balance(rate: float) -> float:
+        balance = float(current_balance)
+        for contribution in annual_contributions:
+            balance = (balance + float(contribution)) * (1 + rate)
+        return balance
+
+    low_value = final_balance(lower)
+    high_value = final_balance(upper)
+    if not (low_value <= target_balance <= high_value):
+        raise ValueError("Target balance is outside the solvable range for the selected parameters.")
+    low, high = lower, upper
+    for _ in range(max_iter):
+        mid = (low + high) / 2
+        mid_value = final_balance(mid)
+        if abs(mid_value - target_balance) <= tolerance:
+            return mid
+        if mid_value < target_balance:
+            low = mid
+        else:
+            high = mid
+    return (low + high) / 2
+
+
+def contribution_schedule_frame(contributions: list[ContributionEvent]) -> pd.DataFrame:
+    return pd.DataFrame([event.__dict__ for event in contributions])
