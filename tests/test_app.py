@@ -90,14 +90,21 @@ def test_late_start_chart_starts_at_eligible_year(app):
 
 
 def test_custom_history_start_defaults_to_eligible_year(app):
-    at = run_mode(app, "Custom history")
+    at = run_mode(app, "(WIP) Custom history")
     eligible = at.sidebar.number_input[1].value
     assert at.number_input[0].label == "TFSA started"
     assert at.number_input[0].value == eligible
 
 
 @pytest.mark.parametrize(
-    "mode", ["Baseline (late start)", "Custom history", "Future projection", "Portfolio placeholder"]
+    "mode",
+    [
+        "Baseline (late start)",
+        "(WIP) Custom history",
+        "(WIP) Future projection",
+        "(WIP) Probabilistic projection",
+        "(WIP) Portfolio",
+    ],
 )
 def test_other_modes_run(app, mode):
     at = run_mode(app, mode)
@@ -121,7 +128,7 @@ def test_late_start_carries_over_to_compare_tab(app):
     app.number_input(key="late_start_year").set_value(2021).run()
     app.selectbox(key="late_start_month").select(5).run()
     # Visit an unrelated tab in between: the value must survive.
-    app.selectbox(key="mode").select("Future projection").run()
+    app.selectbox(key="mode").select("(WIP) Future projection").run()
     app.selectbox(key="mode").select("Compare: on time vs late start").run()
     assert not app.exception
     assert app.number_input(key="late_start_year").value == 2021
@@ -141,3 +148,24 @@ def test_switching_profile_resets_late_start(app):
     use_profile(app, "demo_since_2009")
     assert app.number_input(key="late_start_year").value == 2014
     assert app.selectbox(key="late_start_month").value == 3
+
+
+def test_unfinished_tabs_are_marked_wip(app):
+    options = app.selectbox(key="mode").options
+    assert options[:3] == ["Baseline", "Baseline (late start)", "Compare: on time vs late start"]
+    assert all(option.startswith("(WIP) ") for option in options[3:])
+    assert not any("placeholder" in option.lower() for option in options)
+
+
+def test_probabilistic_tab_says_in_development(app):
+    at = run_mode(app, "(WIP) Probabilistic projection")
+    assert any("being developed" in info.value for info in at.info)
+
+
+def test_overrides_example_parses(app):
+    from tfsa_planner.core import parse_year_amount_overrides
+
+    at = run_mode(app, "(WIP) Custom history")
+    example = next(c.value for c in at.caption if c.value.startswith("Example:"))
+    snippet = example.split("`")[1]
+    assert parse_year_amount_overrides(snippet) == {2021: 3000.0, 2022: 0.0, 2024: 10000.0}

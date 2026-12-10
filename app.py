@@ -58,6 +58,18 @@ def display_chart(
 
 DEFAULT_END_YEAR = 2026
 BASELINE_MODES = ["Baseline", "Baseline (late start)", "Compare: on time vs late start"]
+# Tabs still under construction are prefixed with (WIP).
+CUSTOM_HISTORY = "(WIP) Custom history"
+FUTURE_PROJECTION = "(WIP) Future projection"
+PROBABILISTIC_PROJECTION = "(WIP) Probabilistic projection"
+PORTFOLIO = "(WIP) Portfolio"
+WIP_MODES = [CUSTOM_HISTORY, FUTURE_PROJECTION, PROBABILISTIC_PROJECTION, PORTFOLIO]
+
+OVERRIDES_HELP = (
+    'A JSON object of {"year": amount in CAD}. Each entry replaces the contribution the modes above would '
+    "use for that year, including the first year. Years not listed keep the default. Use 0 for a year you "
+    "skipped. Leave {} for no overrides."
+)
 
 
 def data_notes(history, ticker: str, frame: pd.DataFrame) -> None:
@@ -231,7 +243,7 @@ with st.sidebar:
         f"Room uses official CRA limits through {LAST_CONFIRMED_ROOM_YEAR}; "
         f"later years assume C${FUTURE_ROOM_ASSUMPTION:,.0f}/year."
     )
-    mode = st.selectbox("Mode", BASELINE_MODES + ["Custom history", "Future projection", "Portfolio placeholder"], key="mode")
+    mode = st.selectbox("Mode", BASELINE_MODES + WIP_MODES, key="mode")
     eligible = int(first_year_input)
     reset_late_start_on_profile_change(profile)
 
@@ -346,8 +358,8 @@ elif mode == "Compare: on time vs late start":
         except Exception as error:
             st.error(str(error))
 
-elif mode == "Custom history":
-    st.subheader("Custom history analysis")
+elif mode == CUSTOM_HISTORY:
+    st.subheader("(WIP) Custom history analysis")
     c1, c2, c3 = st.columns(3)
     with c1:
         start_year = st.number_input(
@@ -362,7 +374,12 @@ elif mode == "Custom history":
 
     opening_mode = st.radio("Opening contribution mode", ["Catch-up room", "Manual opening amount"], horizontal=True)
     annual_mode = st.radio("Annual contribution mode", ["TFSA room", "Manual annual amount"], horizontal=True)
-    overrides_raw = st.text_area("Year overrides as JSON", value="{}", height=120)
+    overrides_raw = st.text_area("Year overrides as JSON", value="{}", height=120, help=OVERRIDES_HELP)
+    st.caption(
+        'Example: `{"2021": 3000, "2022": 0, "2024": 10000}` means you contributed C$3,000 in 2021, '
+        "skipped 2022, and put in C$10,000 in 2024 (e.g. room carried over from 2022). "
+        "Years are in quotes; amounts are plain numbers in CAD, without $ or commas."
+    )
 
     opening_amount = None
     annual_amount = None
@@ -402,8 +419,8 @@ elif mode == "Custom history":
         except Exception as error:
             st.error(str(error))
 
-elif mode == "Future projection":
-    st.subheader("Future projection")
+elif mode == FUTURE_PROJECTION:
+    st.subheader("(WIP) Future projection")
     c1, c2, c3 = st.columns(3)
     with c1:
         current_balance = st.number_input("Current balance (CAD)", min_value=0.0, value=100000.0, step=1000.0)
@@ -440,8 +457,12 @@ elif mode == "Future projection":
         except Exception as error:
             st.error(str(error))
 
+elif mode == PROBABILISTIC_PROJECTION:
+    st.subheader("(WIP) Probabilistic projection")
+    st.info("This tab is being developed right now.")
+
 else:
-    st.subheader("Portfolio placeholder")
+    st.subheader("(WIP) Portfolio")
     st.info("This tab is reserved for future multi-asset portfolio logic.")
     st.write("For now, the planner focuses on a single-ticker baseline and deterministic TFSA-level performance math.")
 

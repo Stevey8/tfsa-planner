@@ -22,13 +22,17 @@ The calculations are deterministic (fixed formulas, no randomness). There is no 
   partial year (e.g. "From Jul, 6 of 12 months").
 - **Compare: on time vs late start:** runs both on the same ticker. Total contributions end up equal,
   so the gap in final balance is the cost of time out of the market.
-- **Custom history:** the free-form tab. From your actual contribution history (catch-up or manual
+Tabs still under construction are marked **(WIP)** in the app:
+
+- **(WIP) Custom history:** the free-form tab. From your actual contribution history (catch-up or manual
   first amount, room or manual yearly amounts, per-year overrides) and today's balance, solves for
   the single annual return you effectively earned. Use it for irregular histories that the
-  Baseline models don't cover.
-- **Future projection:** projects your balance forward from an assumed annual return and future
+  Baseline models don't cover. Per-year overrides are entered as JSON, e.g.
+  `{"2021": 3000, "2022": 0, "2024": 10000}`: C$3,000 in 2021, nothing in 2022, C$10,000 in 2024.
+- **(WIP) Future projection:** projects your balance forward from an assumed annual return and future
   contributions. It also solves for the return needed to reach a target balance.
-- **Portfolio:** placeholder for future multi-asset logic.
+- **(WIP) Probabilistic projection:** in development.
+- **(WIP) Portfolio:** reserved for future multi-asset logic.
 
 ## Assumptions
 
