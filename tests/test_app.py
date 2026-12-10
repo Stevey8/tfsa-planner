@@ -22,7 +22,7 @@ def use_profile(at: AppTest, key: str) -> AppTest:
     return at
 
 
-def show_previews(at: AppTest, on: bool = True) -> AppTest:
+def show_wip(at: AppTest, on: bool = True) -> AppTest:
     at.toggle(key="show_wip").set_value(on).run()
     assert not at.exception
     return at
@@ -30,7 +30,7 @@ def show_previews(at: AppTest, on: bool = True) -> AppTest:
 
 def run_mode(at: AppTest, mode: str) -> AppTest:
     if mode.startswith("(WIP) "):
-        show_previews(at)
+        show_wip(at)
     at.radio(key="mode").set_value(mode).run()
     assert not at.exception
     if at.button:
@@ -61,16 +61,54 @@ def test_first_eligible_year_help_text(app):
     assert any("became a Canadian resident" in c.value for c in app.sidebar.caption)
 
 
-def test_compare_mode_shows_both_balances(app):
-    at = run_mode(app, "Compare: on time vs late start")
+def test_comparison_shows_both_models(app):
+    at = run_mode(app, "Baseline comparison")
     assert not at.error, [e.value for e in at.error]
     labels = [m.label for m in at.metric]
-    assert "Cost of starting late" in labels
-    assert any(label.startswith("Late start: final balance") for label in labels)
+    assert labels[:3] == ["Model A: final balance (YTD)", "Model B: final balance (YTD)", "Difference (A − B)"]
     returns = at.dataframe[0].value
-    assert len(returns) == 2 and returns.index[0] == "On time"
+    assert len(returns) == 2 and returns.index[0].startswith("Model A")
     assert {"period", "avg annual return (time-weighted)", "money-weighted (IRR)", "2026 return (YTD)"} <= set(returns.columns)
     assert returns["period"].iloc[0].endswith("Nov 2026")
+
+
+def test_comparison_defaults_on_time_vs_late_start(app):
+    use_profile(app, "demo_early_career")
+    app.radio(key="mode").set_value("Baseline comparison").run()
+    eligible = app.sidebar.number_input[1].value
+    assert app.number_input(key="cmp_a_eligible").value == eligible
+    assert app.number_input(key="cmp_a_year").value == eligible
+    assert app.selectbox(key="cmp_a_month").value == 1
+    assert app.number_input(key="cmp_b_eligible").value == eligible
+    assert app.number_input(key="late_start_year").value == 2019  # the profile's late start
+    assert app.selectbox(key="late_start_month").value == 9
+
+
+def test_comparison_models_take_their_own_eligible_years(app):
+    at = run_mode(app, "Baseline comparison")
+    at.number_input(key="cmp_a_eligible").set_value(2012).run()
+    at.number_input(key="cmp_a_year").set_value(2012).run()
+    at.number_input(key="cmp_b_eligible").set_value(2018).run()
+    at.number_input(key="late_start_year").set_value(2018).run()
+    at.selectbox(key="late_start_month").select(1).run()
+    at.button[0].click().run()
+    assert not at.exception and not at.error
+    contributed = {m.label: m.value for m in at.metric}
+    # A was eligible earlier, so it has more room and contributes more than B.
+    a = float(contributed["Model A: total contributed"].replace("C$", "").replace(",", ""))
+    b = float(contributed["Model B: total contributed"].replace("C$", "").replace(",", ""))
+    assert a > b
+    table = at.dataframe[1].value
+    assert table["year"].min() == 2012
+    assert (table.loc[table["year"] < 2018, "period (B)"] == "Not started").all()
+
+
+def test_comparison_inputs_survive_tab_switch(app):
+    at = run_mode(app, "Baseline comparison")
+    at.number_input(key="cmp_a_eligible").set_value(2011).run()
+    at.radio(key="mode").set_value("Baseline").run()
+    at.radio(key="mode").set_value("Baseline comparison").run()
+    assert at.number_input(key="cmp_a_eligible").value == 2011
 
 
 def decode(values):
@@ -99,7 +137,7 @@ def test_late_start_chart_starts_at_eligible_year(app):
 
 
 def test_custom_history_start_defaults_to_eligible_year(app):
-    at = run_mode(app, "(WIP) Custom history")
+    at = run_mode(app, "Custom history (beta)")
     eligible = at.sidebar.number_input[1].value
     assert at.number_input[0].label == "TFSA started"
     assert at.number_input[0].value == eligible
@@ -109,8 +147,8 @@ def test_custom_history_start_defaults_to_eligible_year(app):
     "mode",
     [
         "Baseline (late start)",
-        "(WIP) Custom history",
-        "(WIP) Future projection",
+        "Custom history (beta)",
+        "Future projection (beta)",
         "(WIP) Probabilistic projection",
         "(WIP) Portfolio",
     ],
@@ -137,9 +175,8 @@ def test_late_start_carries_over_to_compare_tab(app):
     app.number_input(key="late_start_year").set_value(2021).run()
     app.selectbox(key="late_start_month").select(5).run()
     # Visit an unrelated tab in between: the value must survive.
-    show_previews(app)
-    app.radio(key="mode").set_value("(WIP) Future projection").run()
-    app.radio(key="mode").set_value("Compare: on time vs late start").run()
+    app.radio(key="mode").set_value("Future projection (beta)").run()
+    app.radio(key="mode").set_value("Baseline comparison").run()
     assert not app.exception
     assert app.number_input(key="late_start_year").value == 2021
     assert app.selectbox(key="late_start_month").value == 5
@@ -160,7 +197,14 @@ def test_switching_profile_resets_late_start(app):
     assert app.selectbox(key="late_start_month").value == 3
 
 
-LIVE_MODES = ["Baseline", "Baseline (late start)", "Compare: on time vs late start"]
+LIVE_MODES = [
+    "Baseline",
+    "Baseline (late start)",
+    "Baseline comparison",
+    "Custom history (beta)",
+    "Future projection (beta)",
+]
+WIP = ["(WIP) Probabilistic projection", "(WIP) Portfolio"]
 
 
 def test_wip_modes_hidden_by_default(app):
@@ -168,17 +212,20 @@ def test_wip_modes_hidden_by_default(app):
     assert app.toggle(key="show_wip").value is False
 
 
-def test_unfinished_tabs_are_marked_wip(app):
-    options = show_previews(app).radio(key="mode").options
-    assert options[:3] == LIVE_MODES
-    assert len(options) > 3
-    assert all(option.startswith("(WIP) ") for option in options[3:])
-    assert not any("placeholder" in option.lower() for option in options)
+def test_wip_toggle_adds_only_wip_modes(app):
+    assert show_wip(app).radio(key="mode").options == LIVE_MODES + WIP
+    assert not any("placeholder" in option.lower() for option in LIVE_MODES + WIP)
 
 
-def test_hiding_previews_leaves_wip_mode(app):
-    at = run_mode(app, "(WIP) Future projection")
-    show_previews(at, on=False)
+def test_beta_modes_say_beta(app):
+    for mode in ["Custom history (beta)", "Future projection (beta)"]:
+        at = run_mode(app, mode)
+        assert any(c.value.startswith("Beta:") for c in at.caption)
+
+
+def test_hiding_wip_leaves_wip_mode(app):
+    at = run_mode(app, "(WIP) Portfolio")
+    show_wip(at, on=False)
     assert at.radio(key="mode").value == "Baseline"
     assert at.radio(key="mode").options == LIVE_MODES
 
@@ -210,7 +257,7 @@ def test_probabilistic_tab_says_in_development(app):
 def test_overrides_example_parses(app):
     from tfsa_planner.core import parse_year_amount_overrides
 
-    at = run_mode(app, "(WIP) Custom history")
+    at = run_mode(app, "Custom history (beta)")
     example = next(c.value for c in at.caption if c.value.startswith("Example:"))
     snippet = example.split("`")[1]
     assert parse_year_amount_overrides(snippet) == {2021: 3000.0, 2022: 0.0, 2024: 10000.0}

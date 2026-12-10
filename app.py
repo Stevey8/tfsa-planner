@@ -12,7 +12,6 @@ from tfsa_planner.core import (
     MONTH_NAMES,
     annualized_returns,
     build_custom_contribution_schedule,
-    compare_on_time_vs_late_start,
     contribution_room_for_year,
     contribution_schedule_frame,
     first_eligible_year,
@@ -73,25 +72,28 @@ def display_chart(
 
 
 DEFAULT_END_YEAR = 2026
-BASELINE_MODES = ["Baseline", "Baseline (late start)", "Compare: on time vs late start"]
-# Modes still under construction are prefixed with (WIP) and hidden unless "Show preview modes" is on.
-CUSTOM_HISTORY = "(WIP) Custom history"
-FUTURE_PROJECTION = "(WIP) Future projection"
+BASELINE = "Baseline"
+LATE_START = "Baseline (late start)"
+COMPARISON = "Baseline comparison"
+# Beta: working, but inputs and results may still change.
+CUSTOM_HISTORY = "Custom history (beta)"
+FUTURE_PROJECTION = "Future projection (beta)"
+MAIN_MODES = [BASELINE, LATE_START, COMPARISON, CUSTOM_HISTORY, FUTURE_PROJECTION]
+# Work in progress: hidden unless "Show work-in-progress modes" is on in the sidebar.
 PROBABILISTIC_PROJECTION = "(WIP) Probabilistic projection"
 PORTFOLIO = "(WIP) Portfolio"
-WIP_MODES = [CUSTOM_HISTORY, FUTURE_PROJECTION, PROBABILISTIC_PROJECTION, PORTFOLIO]
+WIP_MODES = [PROBABILISTIC_PROJECTION, PORTFOLIO]
 SHOW_WIP_KEY = "show_wip"
 ROADMAP = [
-    ("Custom history", "solve for the return you actually earned from an irregular contribution history."),
-    ("Future projection", "project your balance forward and the return needed to hit a target."),
-    ("Probabilistic projection", "a range of outcomes instead of a single fixed-return path."),
+    ("Probabilistic projection", "a range of likely outcomes instead of a single fixed-return path."),
     ("Portfolio", "more than one ticker in the same TFSA."),
 ]
+BETA_NOTE = "Beta: this mode works, but its inputs and results may still change."
 
 
 def leave_wip_mode_when_hidden() -> None:
     if not st.session_state[SHOW_WIP_KEY] and st.session_state.get("mode") in WIP_MODES:
-        st.session_state["mode"] = BASELINE_MODES[0]
+        st.session_state["mode"] = BASELINE
 
 OVERRIDES_HELP = (
     'A JSON object of {"year": amount in CAD}. Each entry replaces the contribution the modes above would '
@@ -185,9 +187,9 @@ def ticker_and_end_year(prefix: str) -> tuple[str, int]:
     return ticker, int(end_year)
 
 
-# The late start is shared by the "Baseline (late start)" and "Compare" tabs. Streamlit drops a
-# widget's state when its tab isn't shown, so the value lives in its own session keys
-# (_late_year / _late_month) and is copied into the widgets each run.
+# Streamlit drops a widget's state when its tab isn't shown, so values that must survive tab switches
+# live in "shadow" session keys (prefixed with _) and are copied into the widgets on each run.
+# The late start is shared by the "Baseline (late start)" tab and Model B of "Baseline comparison".
 LATE_YEAR_KEY, LATE_MONTH_KEY = "late_start_year", "late_start_month"
 
 
@@ -198,41 +200,73 @@ def reset_late_start_on_profile_change(profile) -> None:
         st.session_state["_late_year"], st.session_state["_late_month"] = profile.default_late_start()
 
 
-def remember_late_start() -> None:
-    st.session_state["_late_year"] = st.session_state[LATE_YEAR_KEY]
-    st.session_state["_late_month"] = st.session_state[LATE_MONTH_KEY]
+def reset_comparison_on_eligibility_change(profile, eligible: int) -> None:
+    """Both comparison models default to the sidebar's eligible year; Model A starts on time."""
+    marker = (profile.key, eligible)
+    if st.session_state.get("_cmp_marker") != marker:
+        st.session_state["_cmp_marker"] = marker
+        st.session_state["_cmp_a_eligible"] = st.session_state["_cmp_b_eligible"] = eligible
+        st.session_state["_cmp_a_year"], st.session_state["_cmp_a_month"] = eligible, 1
+
+
+def remember(key: str, shadow: str) -> None:
+    st.session_state[shadow] = st.session_state[key]
+
+
+def persisted_year(label: str, key: str, shadow: str, min_value: int, max_value: int, help: str | None = None) -> int:
+    st.session_state[key] = min(max(int(st.session_state[shadow]), min_value), max_value)
+    return int(
+        st.number_input(
+            label, min_value=min_value, max_value=max_value, step=1, key=key, help=help,
+            on_change=remember, args=(key, shadow),
+        )
+    )
+
+
+def persisted_month(label: str, key: str, shadow: str) -> int:
+    st.session_state[key] = int(st.session_state[shadow])
+    return int(
+        st.selectbox(
+            label, list(range(1, 13)), format_func=lambda m: MONTH_NAMES[m - 1], key=key,
+            on_change=remember, args=(key, shadow),
+        )
+    )
+
+
+def first_contribution_caption(eligible: int, start_year: int, start_month: int) -> None:
+    catch_up = opening_catch_up_amount(eligible, start_year)
+    st.caption(
+        f"First contribution: {fmt_money(catch_up)}, all unused room from {eligible} through {start_year}, "
+        f"invested on the first trading day of {MONTH_NAMES[start_month - 1]} {start_year}. "
+        "Every later year adds that year's room in January."
+    )
 
 
 def late_start_inputs(eligible: int, end_year: int) -> tuple[int, int]:
     max_year = max(eligible, end_year)
-    st.session_state[LATE_YEAR_KEY] = min(max(int(st.session_state["_late_year"]), eligible), max_year)
-    st.session_state[LATE_MONTH_KEY] = int(st.session_state["_late_month"])
     c1, c2 = st.columns(2)
     with c1:
-        start_year = st.number_input(
-            "Started investing (year)",
-            min_value=eligible,
-            max_value=max_year,
-            step=1,
-            key=LATE_YEAR_KEY,
-            on_change=remember_late_start,
-        )
+        start_year = persisted_year("Started investing (year)", LATE_YEAR_KEY, "_late_year", eligible, max_year)
     with c2:
-        start_month = st.selectbox(
-            "Started investing (month)",
-            list(range(1, 13)),
-            format_func=lambda m: MONTH_NAMES[m - 1],
-            key=LATE_MONTH_KEY,
-            on_change=remember_late_start,
-        )
-    st.caption("Shared with the other late-start tab. Defaults come from the selected profile.")
-    catch_up = opening_catch_up_amount(eligible, int(start_year))
-    st.caption(
-        f"First contribution: {fmt_money(catch_up)}, all unused room from {eligible} through {int(start_year)}, "
-        f"invested on the first trading day of {MONTH_NAMES[start_month - 1]} {int(start_year)}. "
-        "Every later year adds that year's room in January."
+        start_month = persisted_month("Started investing (month)", LATE_MONTH_KEY, "_late_month")
+    st.caption("Shared with Model B in Baseline comparison. Defaults come from the selected profile.")
+    first_contribution_caption(eligible, start_year, start_month)
+    return start_year, start_month
+
+
+def comparison_model_inputs(name: str, end_year: int) -> tuple[int, int, int]:
+    """Eligible year and start year/month for one comparison model. Model B shares the late start."""
+    prefix = f"cmp_{name.lower()}"
+    year_key, month_key = (LATE_YEAR_KEY, LATE_MONTH_KEY) if name == "B" else (f"{prefix}_year", f"{prefix}_month")
+    year_shadow, month_shadow = ("_late_year", "_late_month") if name == "B" else (f"_{prefix}_year", f"_{prefix}_month")
+    st.markdown(f"**Model {name}**")
+    eligible = persisted_year(
+        "First eligible year", f"{prefix}_eligible", f"_{prefix}_eligible", FIRST_TFSA_YEAR, end_year, help=FIRST_YEAR_HELP
     )
-    return int(start_year), int(start_month)
+    start_year = persisted_year("Started investing (year)", year_key, year_shadow, eligible, max(eligible, end_year))
+    start_month = persisted_month("Started investing (month)", month_key, month_shadow)
+    first_contribution_caption(eligible, start_year, start_month)
+    return eligible, start_year, start_month
 
 
 FIRST_YEAR_HELP = (
@@ -248,7 +282,7 @@ profile_labels = {
 st.title("TFSA Planner")
 st.write(
     "What would your Canadian TFSA be worth if you had invested your full contribution room in one ticker "
-    "every year? Compare starting on time with starting late."
+    "every year? Compare two start dates side by side to see what waiting costs."
 )
 st.caption("For illustration only. Not financial advice.")
 st.caption(
@@ -281,24 +315,26 @@ with st.sidebar:
     )
     eligible = int(first_year_input)
     reset_late_start_on_profile_change(profile)
+    reset_comparison_on_eligibility_change(profile, eligible)
 
     st.divider()
-    with st.expander("Coming soon"):
+    with st.expander("Work in progress"):
+        st.caption("Coming next:")
         st.markdown("\n".join(f"- **{name}:** {summary}" for name, summary in ROADMAP))
         st.toggle(
-            "Show preview modes",
-            # ?preview=1 in the URL opens the app with previews on, for sharing.
+            "Show work-in-progress modes",
+            # ?preview=1 in the URL opens the app with these on, for sharing.
             value=st.query_params.get("preview") == "1",
             key=SHOW_WIP_KEY,
             on_change=leave_wip_mode_when_hidden,
-            help="Adds the work-in-progress modes to the mode picker. They are unfinished and may change.",
+            help="Adds unfinished modes to the mode picker. They are placeholders and will change.",
         )
 
-mode_options = BASELINE_MODES + (WIP_MODES if st.session_state[SHOW_WIP_KEY] else [])
+mode_options = MAIN_MODES + (WIP_MODES if st.session_state[SHOW_WIP_KEY] else [])
 mode = st.radio("Mode", mode_options, horizontal=True, key="mode")
 
 
-if mode == "Baseline":
+if mode == BASELINE:
     st.subheader("Baseline: invest from your first eligible year")
     ticker, end_year = ticker_and_end_year("baseline")
     st.write(
@@ -313,7 +349,7 @@ if mode == "Baseline":
         except Exception as error:
             st.error(str(error))
 
-elif mode == "Baseline (late start)":
+elif mode == LATE_START:
     st.subheader("Baseline (late start): eligible earlier, started investing later")
     ticker, end_year = ticker_and_end_year("late")
     start_year, start_month = late_start_inputs(eligible, end_year)
@@ -333,42 +369,53 @@ elif mode == "Baseline (late start)":
         except Exception as error:
             st.error(str(error))
 
-elif mode == "Compare: on time vs late start":
-    st.subheader("Compare: on time vs late start")
+elif mode == COMPARISON:
+    st.subheader("Baseline comparison")
     st.write(
-        f"Same ticker, same total contributions. **On time** invests from January {eligible}; **late start** "
-        "puts all the skipped room in at once when it starts. The gap is the cost of time out of the market."
+        "Two Baseline runs on the same ticker, each with its own first eligible year and start date. By default "
+        f"**Model A** invests on time from January {eligible} and **Model B** uses your late start, so the gap "
+        "is the cost of time out of the market. A model that starts after its eligible year puts all the "
+        "skipped room in at once."
     )
     ticker, end_year = ticker_and_end_year("compare")
-    start_year, start_month = late_start_inputs(eligible, end_year)
+    col_a, col_b = st.columns(2)
+    with col_a:
+        a_eligible, a_year, a_month = comparison_model_inputs("A", end_year)
+    with col_b:
+        b_eligible, b_year, b_month = comparison_model_inputs("B", end_year)
+        st.caption("Model B's start is shared with the Baseline (late start) tab.")
     if st.button("Run comparison", type="primary"):
         try:
-            history = get_price_history(ticker, eligible, end_year)
-            on_time, late = compare_on_time_vs_late_start(
-                ticker, eligible, start_year, start_month, end_year, price_history=history
-            )
-            on_final = float(on_time.iloc[-1]["year_end_value"])
-            late_final = float(late.iloc[-1]["year_end_value"])
-            ytd = " (YTD)" if bool(on_time.iloc[-1]["is_ytd"]) else ""
-            top = st.columns(2)
-            top[0].metric(f"On time: final balance{ytd}", fmt_money_whole(on_final))
-            top[1].metric(f"Late start: final balance{ytd}", fmt_money_whole(late_final))
-            bottom = st.columns(2)
-            bottom[0].metric("Cost of starting late", fmt_money_whole(on_final - late_final))
-            bottom[1].metric(
-                "Total contributed (both)", fmt_money_whole(float(on_time.iloc[-1]["cumulative_contributions"]))
-            )
+            history = get_price_history(ticker, min(a_year, b_year), end_year)
+            models = {}
+            for name, (elig, year, month) in {"A": (a_eligible, a_year, a_month), "B": (b_eligible, b_year, b_month)}.items():
+                frame = simulate_baseline_investment(
+                    ticker, year, end_year, price_history=history, eligible_year=elig, start_month=month
+                )
+                label = f"Model {name} (eligible {elig}, from {MONTH_NAMES[month - 1]} {year})"
+                models[name] = (label, frame)
+            (label_a, frame_a), (label_b, frame_b) = models["A"], models["B"]
+            a_final = float(frame_a.iloc[-1]["year_end_value"])
+            b_final = float(frame_b.iloc[-1]["year_end_value"])
+            ytd = " (YTD)" if bool(frame_a.iloc[-1]["is_ytd"]) else ""
+            top = st.columns(3)
+            top[0].metric(f"Model A: final balance{ytd}", fmt_money_whole(a_final))
+            top[1].metric(f"Model B: final balance{ytd}", fmt_money_whole(b_final))
+            top[2].metric("Difference (A − B)", fmt_money_whole(a_final - b_final))
+            bottom = st.columns(3)
+            bottom[0].metric("Model A: total contributed", fmt_money_whole(float(frame_a.iloc[-1]["cumulative_contributions"])))
+            bottom[1].metric("Model B: total contributed", fmt_money_whole(float(frame_b.iloc[-1]["cumulative_contributions"])))
 
             def pct(value: float) -> str:
                 return "n/a" if pd.isna(value) else f"{value * 100:,.2f}%"
 
-            last_year = int(on_time.iloc[-1]["year"])
+            last_year = int(frame_a.iloc[-1]["year"])
             returns_rows = []
-            for name, result in [("On time", on_time), (f"Late start ({MONTH_NAMES[start_month - 1]} {start_year})", late)]:
+            for label, result in models.values():
                 annual = annualized_returns(result)
                 returns_rows.append(
                     {
-                        "model": name,
+                        "model": label,
                         "period": f"{annual['start_date']:%b %Y} – {annual['end_date']:%b %Y}",
                         "years": round(annual["years"], 2),
                         "avg annual return (time-weighted)": pct(annual["time_weighted"]),
@@ -381,38 +428,43 @@ elif mode == "Compare: on time vs late start":
                 "Time-weighted: the ticker's compound annual growth from each model's first buy to the end of the data. "
                 "Money-weighted (IRR): the annual rate the actual contributions earned, given when each went in."
             )
-            data_notes(history, ticker, on_time)
+            data_notes(history, ticker, frame_a)
 
-            label_late = f"Late start ({MONTH_NAMES[start_month - 1]} {start_year})"
             chart = pd.concat(
                 [
-                    on_time[["year", "year_end_value"]].assign(series="On time"),
-                    late[["year", "year_end_value"]].assign(series=label_late),
-                    on_time[["year", "cumulative_contributions"]]
+                    frame_a[["year", "year_end_value"]].assign(series="Model A"),
+                    frame_b[["year", "year_end_value"]].assign(series="Model B"),
+                    frame_a[["year", "cumulative_contributions"]]
                     .rename(columns={"cumulative_contributions": "year_end_value"})
-                    .assign(series="Contributions (on time)"),
-                    late[["year", "cumulative_contributions"]]
+                    .assign(series="Contributions (A)"),
+                    frame_b[["year", "cumulative_contributions"]]
                     .rename(columns={"cumulative_contributions": "year_end_value"})
-                    .assign(series="Contributions (late start)"),
+                    .assign(series="Contributions (B)"),
                 ]
             )
-            display_chart(chart, "year", "year_end_value", f"On time vs late start for {ticker}", "series")
+            display_chart(chart, "year", "year_end_value", f"Model A vs Model B for {ticker}", "series")
 
-            merged = on_time[["year", "period", "contribution", "year_end_value"]].merge(
-                late[["year", "period", "contribution", "year_end_value"]],
-                on="year",
-                how="left",
-                suffixes=(" (on time)", " (late)"),
+            merged = (
+                frame_a[["year", "period", "contribution", "year_end_value"]]
+                .merge(
+                    frame_b[["year", "period", "contribution", "year_end_value"]],
+                    on="year",
+                    how="outer",
+                    suffixes=(" (A)", " (B)"),
+                )
+                .sort_values("year")
+                .reset_index(drop=True)
             )
             money_cols = [c for c in merged.columns if c.startswith(("contribution", "year_end_value"))]
             merged[money_cols] = merged[money_cols].fillna(0.0)
-            merged["period (late)"] = merged["period (late)"].fillna("Not started")
+            merged[["period (A)", "period (B)"]] = merged[["period (A)", "period (B)"]].fillna("Not started")
             st.dataframe(money_frame(merged, money_cols), width="stretch")
         except Exception as error:
             st.error(str(error))
 
 elif mode == CUSTOM_HISTORY:
-    st.subheader("(WIP) Custom history analysis")
+    st.subheader("Custom history (beta)")
+    st.caption(BETA_NOTE)
     c1, c2, c3 = st.columns(3)
     with c1:
         start_year = st.number_input(
@@ -473,7 +525,8 @@ elif mode == CUSTOM_HISTORY:
             st.error(str(error))
 
 elif mode == FUTURE_PROJECTION:
-    st.subheader("(WIP) Future projection")
+    st.subheader("Future projection (beta)")
+    st.caption(BETA_NOTE)
     c1, c2, c3 = st.columns(3)
     with c1:
         current_balance = st.number_input("Current balance (CAD)", min_value=0.0, value=100000.0, step=1000.0)
@@ -514,7 +567,7 @@ elif mode == PROBABILISTIC_PROJECTION:
     st.subheader("(WIP) Probabilistic projection")
     st.info("This tab is being developed right now.")
 
-else:
+elif mode == PORTFOLIO:
     st.subheader("(WIP) Portfolio")
     st.info("This tab is reserved for future multi-asset portfolio logic.")
     st.write("For now, the planner focuses on a single-ticker baseline and deterministic TFSA-level performance math.")

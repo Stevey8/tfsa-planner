@@ -25,22 +25,26 @@ The calculations are deterministic (fixed formulas, no randomness). There is no 
   The first contribution is all unused room from X through Y, invested on the first trading day of
   month M. Every later year adds that year's room in January. A mid-year first year is flagged as a
   partial year (e.g. "From Jul, 6 of 12 months").
-- **Compare: on time vs late start:** runs both on the same ticker. Total contributions end up equal,
-  so the gap in final balance is the cost of time out of the market.
-
-Modes still under construction are hidden by default so the app opens on what works today. To try
-them, open **Coming soon** at the bottom of the sidebar and turn on **Show preview modes**, or open the
-app with `?preview=1` added to the URL. They appear in the mode picker marked **(WIP)**:
-
-- **(WIP) Custom history:** the free-form tab. From your actual contribution history (catch-up or manual
-  first amount, room or manual yearly amounts, per-year overrides) and today's balance, solves for
-  the single annual return you effectively earned. Use it for irregular histories that the
+- **Baseline comparison:** two Baseline models (A and B) on the same ticker, each with its own first
+  eligible year and start year/month. By default Model A invests on time from your first eligible
+  year and Model B uses your late start, so the gap in final balance is the cost of time out of the
+  market. Change either model's eligible year to compare, say, arriving in Canada in two different years.
+- **Custom history (beta):** the free-form tab. From your actual contribution history (catch-up or
+  manual first amount, room or manual yearly amounts, per-year overrides) and today's balance, solves
+  for the single annual return you effectively earned. Use it for irregular histories that the
   Baseline models don't cover. Per-year overrides are entered as JSON, e.g.
   `{"2021": 3000, "2022": 0, "2024": 10000}`: C$3,000 in 2021, nothing in 2022, C$10,000 in 2024.
-- **(WIP) Future projection:** projects your balance forward from an assumed annual return and future
-  contributions. It also solves for the return needed to reach a target balance.
-- **(WIP) Probabilistic projection:** in development.
-- **(WIP) Portfolio:** reserved for future multi-asset logic.
+- **Future projection (beta):** projects your balance forward from an assumed annual return and
+  future contributions. It also solves for the return needed to reach a target balance.
+
+Beta modes work, but their inputs and results may still change.
+
+### Coming next
+
+Two modes are in development and hidden by default: **Probabilistic projection** (a range of likely
+outcomes instead of a single fixed-return path) and **Portfolio** (more than one ticker in the same
+TFSA). To peek at them, open **Work in progress** at the bottom of the sidebar and turn on **Show
+work-in-progress modes**, or add `?preview=1` to the app URL.
 
 ## Assumptions
 
@@ -110,9 +114,9 @@ investing:
 { "name": "My TFSA profile", "birth_year": 1995, "late_start": { "year": 2017, "month": 5 } }
 ```
 
-`late_start` sets the starting value for the late-start and Compare tabs. Without it, the profile starts
-in January of its first eligible year. During a session, the late start you enter is shared by both
-tabs, and switching profiles resets it to that profile's default. Balances you type into the app
+`late_start` sets the starting value for the late-start tab and for Model B in Baseline comparison.
+Without it, the profile starts in January of its first eligible year. During a session, the late start
+you enter is shared by both, and switching profiles resets it to that profile's default. Balances you type into the app
 aren't saved.
 
 ## License
