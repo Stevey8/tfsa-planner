@@ -2,6 +2,11 @@
 
 A Streamlit app for planning a Canadian **TFSA** (Tax-Free Savings Account).
 
+**Try it: [tfsa-planner.streamlit.app](https://tfsa-planner.streamlit.app), no install needed.**
+
+**Why:** Most Canadians don't know how much TFSA room they've built up, or what waiting a few years
+really costs. Pick a profile and a ticker, then click Run.
+
 **For illustration only. Not financial advice.**
 
 > **Everything is in Canadian dollars (CAD).** Contribution room, contributions, balances and
