@@ -22,7 +22,10 @@ The calculations are deterministic (fixed formulas, no randomness). There is no 
   partial year (e.g. "From Jul, 6 of 12 months").
 - **Compare: on time vs late start:** runs both on the same ticker. Total contributions end up equal,
   so the gap in final balance is the cost of time out of the market.
-Tabs still under construction are marked **(WIP)** in the app:
+
+Modes still under construction are hidden by default so the app opens on what works today. To try
+them, open **Coming soon** at the bottom of the sidebar and turn on **Show preview modes**, or open the
+app with `?preview=1` added to the URL. They appear in the mode picker marked **(WIP)**:
 
 - **(WIP) Custom history:** the free-form tab. From your actual contribution history (catch-up or manual
   first amount, room or manual yearly amounts, per-year overrides) and today's balance, solves for

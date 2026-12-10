@@ -50,20 +50,43 @@ def display_chart(
         return
     px = importlib.import_module("plotly.express")
     fig = px.line(frame, x=x, y=y, color=color, markers=True, title=title)
-    fig.update_layout(height=420)
+    fig.update_layout(
+        height=420,
+        # Legend below the plot so it doesn't squeeze the chart on narrow (phone) screens.
+        legend=dict(orientation="h", yanchor="top", y=-0.2, xanchor="left", x=0, title_text=""),
+        margin=dict(l=10, r=10, t=60, b=10),
+        # No drag-to-zoom: on touch screens it hijacks scrolling. Hover/tap still shows values.
+        dragmode=False,
+        hovermode="x unified",
+    )
+    # Short axis titles: long column names get cut off on phone-width screens.
+    fig.update_xaxes(title_text=None)
+    fig.update_yaxes(title_text="CAD")
     if x_range is not None:
         fig.update_xaxes(range=[x_range[0] - 0.3, x_range[1] + 0.3], dtick=1)
-    st.plotly_chart(fig, width="stretch")
+    st.plotly_chart(fig, width="stretch", config={"scrollZoom": False, "displayModeBar": False})
 
 
 DEFAULT_END_YEAR = 2026
 BASELINE_MODES = ["Baseline", "Baseline (late start)", "Compare: on time vs late start"]
-# Tabs still under construction are prefixed with (WIP).
+# Modes still under construction are prefixed with (WIP) and hidden unless "Show preview modes" is on.
 CUSTOM_HISTORY = "(WIP) Custom history"
 FUTURE_PROJECTION = "(WIP) Future projection"
 PROBABILISTIC_PROJECTION = "(WIP) Probabilistic projection"
 PORTFOLIO = "(WIP) Portfolio"
 WIP_MODES = [CUSTOM_HISTORY, FUTURE_PROJECTION, PROBABILISTIC_PROJECTION, PORTFOLIO]
+SHOW_WIP_KEY = "show_wip"
+ROADMAP = [
+    ("Custom history", "solve for the return you actually earned from an irregular contribution history."),
+    ("Future projection", "project your balance forward and the return needed to hit a target."),
+    ("Probabilistic projection", "a range of outcomes instead of a single fixed-return path."),
+    ("Portfolio", "more than one ticker in the same TFSA."),
+]
+
+
+def leave_wip_mode_when_hidden() -> None:
+    if not st.session_state[SHOW_WIP_KEY] and st.session_state.get("mode") in WIP_MODES:
+        st.session_state["mode"] = BASELINE_MODES[0]
 
 OVERRIDES_HELP = (
     'A JSON object of {"year": amount in CAD}. Each entry replaces the contribution the modes above would '
@@ -216,9 +239,15 @@ profile_labels = {
 }
 
 st.title("TFSA Planner")
-st.write("Deterministic planner for a Canadian TFSA: baseline investing, custom history analysis, and future projections.")
+st.write(
+    "What would your Canadian TFSA be worth if you had invested your full contribution room in one ticker "
+    "every year? Compare starting on time with starting late."
+)
 st.caption("For illustration only. Not financial advice.")
-st.caption("All amounts are in Canadian dollars (CAD). This version assumes no withdrawals.")
+st.caption(
+    "All amounts are in Canadian dollars (CAD). This version assumes no withdrawals. "
+    "Profile and birth year are in the sidebar (tap » at the top left on a phone)."
+)
 
 with st.sidebar:
     st.header("Profile")
@@ -243,9 +272,23 @@ with st.sidebar:
         f"Room uses official CRA limits through {LAST_CONFIRMED_ROOM_YEAR}; "
         f"later years assume C${FUTURE_ROOM_ASSUMPTION:,.0f}/year."
     )
-    mode = st.selectbox("Mode", BASELINE_MODES + WIP_MODES, key="mode")
     eligible = int(first_year_input)
     reset_late_start_on_profile_change(profile)
+
+    st.divider()
+    with st.expander("Coming soon"):
+        st.markdown("\n".join(f"- **{name}:** {summary}" for name, summary in ROADMAP))
+        st.toggle(
+            "Show preview modes",
+            # ?preview=1 in the URL opens the app with previews on, for sharing.
+            value=st.query_params.get("preview") == "1",
+            key=SHOW_WIP_KEY,
+            on_change=leave_wip_mode_when_hidden,
+            help="Adds the work-in-progress modes to the mode picker. They are unfinished and may change.",
+        )
+
+mode_options = BASELINE_MODES + (WIP_MODES if st.session_state[SHOW_WIP_KEY] else [])
+mode = st.radio("Mode", mode_options, horizontal=True, key="mode")
 
 
 if mode == "Baseline":

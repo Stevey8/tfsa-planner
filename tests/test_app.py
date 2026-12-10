@@ -22,8 +22,16 @@ def use_profile(at: AppTest, key: str) -> AppTest:
     return at
 
 
+def show_previews(at: AppTest, on: bool = True) -> AppTest:
+    at.toggle(key="show_wip").set_value(on).run()
+    assert not at.exception
+    return at
+
+
 def run_mode(at: AppTest, mode: str) -> AppTest:
-    at.selectbox(key="mode").select(mode).run()
+    if mode.startswith("(WIP) "):
+        show_previews(at)
+    at.radio(key="mode").set_value(mode).run()
     assert not at.exception
     if at.button:
         at.button[0].click().run()
@@ -113,7 +121,7 @@ def test_other_modes_run(app, mode):
 
 def test_profile_late_start_defaults(app):
     use_profile(app, "demo_early_career")
-    app.selectbox(key="mode").select("Baseline (late start)").run()
+    app.radio(key="mode").set_value("Baseline (late start)").run()
     assert app.number_input(key="late_start_year").value == 2019
     assert app.selectbox(key="late_start_month").value == 9
 
@@ -124,37 +132,73 @@ def test_profile_late_start_defaults(app):
 
 def test_late_start_carries_over_to_compare_tab(app):
     use_profile(app, "demo_early_career")
-    app.selectbox(key="mode").select("Baseline (late start)").run()
+    app.radio(key="mode").set_value("Baseline (late start)").run()
     app.number_input(key="late_start_year").set_value(2021).run()
     app.selectbox(key="late_start_month").select(5).run()
     # Visit an unrelated tab in between: the value must survive.
-    app.selectbox(key="mode").select("(WIP) Future projection").run()
-    app.selectbox(key="mode").select("Compare: on time vs late start").run()
+    show_previews(app)
+    app.radio(key="mode").set_value("(WIP) Future projection").run()
+    app.radio(key="mode").set_value("Compare: on time vs late start").run()
     assert not app.exception
     assert app.number_input(key="late_start_year").value == 2021
     assert app.selectbox(key="late_start_month").value == 5
 
     # And back the other way.
     app.number_input(key="late_start_year").set_value(2022).run()
-    app.selectbox(key="mode").select("Baseline (late start)").run()
+    app.radio(key="mode").set_value("Baseline (late start)").run()
     assert app.number_input(key="late_start_year").value == 2022
     assert app.selectbox(key="late_start_month").value == 5
 
 
 def test_switching_profile_resets_late_start(app):
     use_profile(app, "demo_early_career")
-    app.selectbox(key="mode").select("Baseline (late start)").run()
+    app.radio(key="mode").set_value("Baseline (late start)").run()
     app.number_input(key="late_start_year").set_value(2022).run()
     use_profile(app, "demo_since_2009")
     assert app.number_input(key="late_start_year").value == 2014
     assert app.selectbox(key="late_start_month").value == 3
 
 
+LIVE_MODES = ["Baseline", "Baseline (late start)", "Compare: on time vs late start"]
+
+
+def test_wip_modes_hidden_by_default(app):
+    assert app.radio(key="mode").options == LIVE_MODES
+    assert app.toggle(key="show_wip").value is False
+
+
 def test_unfinished_tabs_are_marked_wip(app):
-    options = app.selectbox(key="mode").options
-    assert options[:3] == ["Baseline", "Baseline (late start)", "Compare: on time vs late start"]
+    options = show_previews(app).radio(key="mode").options
+    assert options[:3] == LIVE_MODES
+    assert len(options) > 3
     assert all(option.startswith("(WIP) ") for option in options[3:])
     assert not any("placeholder" in option.lower() for option in options)
+
+
+def test_hiding_previews_leaves_wip_mode(app):
+    at = run_mode(app, "(WIP) Future projection")
+    show_previews(at, on=False)
+    assert at.radio(key="mode").value == "Baseline"
+    assert at.radio(key="mode").options == LIVE_MODES
+
+
+def test_preview_query_param_shows_wip_modes():
+    at = AppTest.from_file(APP_PATH, default_timeout=60)
+    at.query_params["preview"] = "1"
+    at.run()
+    assert not at.exception
+    assert at.toggle(key="show_wip").value is True
+    assert "(WIP) Portfolio" in at.radio(key="mode").options
+
+
+def test_charts_are_touch_friendly(app):
+    import json
+
+    at = run_mode(app, "Baseline")
+    chart = at.get("plotly_chart")[0].proto
+    layout = json.loads(chart.spec)["layout"]
+    assert layout["dragmode"] is False
+    assert layout["legend"]["orientation"] == "h"
 
 
 def test_probabilistic_tab_says_in_development(app):
