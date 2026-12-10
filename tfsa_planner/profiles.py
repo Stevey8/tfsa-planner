@@ -29,18 +29,36 @@ class Profile:
     birth_year: int
     first_eligible_year: int
     is_personal: bool = False
+    late_start_year: int | None = None  # optional: when investing actually started
+    late_start_month: int | None = None
+
+    def default_late_start(self) -> tuple[int, int]:
+        """(year, month) investing started; January of the first eligible year if not set."""
+        if self.late_start_year is None:
+            return self.first_eligible_year, 1
+        return self.late_start_year, self.late_start_month or 1
 
 
 def read_profile(path: Path, key: str, is_personal: bool = False) -> Profile:
     raw = json.loads(path.read_text())
     birth_year = int(raw["birth_year"])
-    first_year = int(raw.get("first_eligible_year", first_eligible_year(birth_year)))
+    first_year = max(FIRST_TFSA_YEAR, int(raw.get("first_eligible_year", first_eligible_year(birth_year))))
+    late_year, late_month = None, None
+    late = raw.get("late_start")
+    if late is not None:
+        late_year, late_month = int(late["year"]), int(late.get("month", 1))
+        if late_year < first_year:
+            raise ValueError(f"{path.name}: late_start year {late_year} is before the first eligible year {first_year}.")
+        if not 1 <= late_month <= 12:
+            raise ValueError(f"{path.name}: late_start month must be 1-12, got {late_month}.")
     return Profile(
         key=key,
         name=str(raw.get("name", key)),
         birth_year=birth_year,
-        first_eligible_year=max(FIRST_TFSA_YEAR, first_year),
+        first_eligible_year=first_year,
         is_personal=is_personal,
+        late_start_year=late_year,
+        late_start_month=late_month,
     )
 
 

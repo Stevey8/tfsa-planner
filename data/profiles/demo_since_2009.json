@@ -1,5 +1,9 @@
 {
   "name": "Demo: eligible since 2009",
   "birth_year": 1985,
+  "late_start": {
+    "year": 2014,
+    "month": 3
+  },
   "notes": "Fictional demo profile. Eligible from the TFSA launch year."
 }

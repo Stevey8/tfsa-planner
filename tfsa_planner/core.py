@@ -135,9 +135,23 @@ def year_end_price(prices: pd.Series, year: int) -> tuple[pd.Timestamp, float]:
     return year_prices.index[-1], float(year_prices.iloc[-1])
 
 
+MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
 def year_fraction(through: pd.Timestamp) -> float:
     """Share of the calendar year covered up to `through` (Nov 30 -> 11/12)."""
     return (through.month - 1 + through.day / through.days_in_month) / 12
+
+
+def period_label(start_month: int, ytd_through: pd.Timestamp | None, months: float) -> str:
+    if start_month == 1 and ytd_through is None:
+        return "Full year"
+    count = f"({round(months, 1):g} of 12 months)"
+    if ytd_through is None:
+        return f"From {MONTH_NAMES[start_month - 1]} {count}"
+    if start_month == 1:
+        return f"YTD to {ytd_through.date()} {count}"
+    return f"{MONTH_NAMES[start_month - 1]} to {ytd_through.date()} {count}"
 
 
 def simulate_baseline_investment(
@@ -146,15 +160,28 @@ def simulate_baseline_investment(
     end_year: int,
     room_assumptions: dict[int, float] | None = None,
     price_history: PriceHistory | None = None,
+    eligible_year: int | None = None,
+    start_month: int = 1,
 ) -> pd.DataFrame:
-    """Invest each year's full room (CAD) in `ticker` on the first trading day of the year.
+    """Invest TFSA room (CAD) in `ticker` and track the balance year by year.
 
-    Only the ticker's price return is used: contributions and balances are CAD.
-    If the data stops before Dec 31 of a year, that row is year-to-date: its return covers only
-    the elapsed fraction of the year (e.g. 11/12 through Nov 30) and is not annualized.
+    - First year (`start_year`, from the first trading day of `start_month`): invests all room
+      accumulated from `eligible_year` through `start_year` (the catch-up). With no
+      `eligible_year`, or eligible_year == start_year, that is just the start year's room.
+    - Every later year: that year's room on the first trading day of January.
+
+    Only the ticker's price return is used: contributions and balances are CAD. A row that
+    covers less than a full calendar year (a mid-year start, or data that stops before Dec 31)
+    is flagged with its fraction of the year; its return covers only that span and is not
+    annualized.
     """
     if start_year > end_year:
         raise ValueError("start_year must be less than or equal to end_year.")
+    if not 1 <= start_month <= 12:
+        raise ValueError("start_month must be between 1 and 12.")
+    eligible = start_year if eligible_year is None else int(eligible_year)
+    if eligible > start_year:
+        raise ValueError(f"Investing can't start ({start_year}) before the first eligible year ({eligible}).")
     history = price_history or get_price_history(ticker, start_year, end_year)
     prices = history.prices
     through = history.data_through
@@ -162,9 +189,15 @@ def simulate_baseline_investment(
     rows: list[dict[str, Any]] = []
     cumulative_contributions = 0.0
     for year in range(start_year, end_year + 1):
-        contribution = contribution_room_for_year(year, room_assumptions)
-        start_date = pd.Timestamp(year=year, month=1, day=1)
-        buy_date, buy_price = trading_price_on_or_after(prices, start_date)
+        if year == start_year:
+            contribution = opening_catch_up_amount(eligible, start_year, room_assumptions)
+            first_month = start_month
+        else:
+            contribution = contribution_room_for_year(year, room_assumptions)
+            first_month = 1
+        buy_date, buy_price = trading_price_on_or_after(prices, pd.Timestamp(year=year, month=first_month, day=1))
+        if buy_date.year != year:
+            raise ValueError(f"No price data for {ticker} in {MONTH_NAMES[first_month - 1]} {year} or later that year.")
         start_value = shares * buy_price
         shares += contribution / buy_price
         cumulative_contributions += contribution
@@ -172,8 +205,9 @@ def simulate_baseline_investment(
         end_value = shares * end_price
         begin_value = start_value + contribution
         yoy_return = np.nan if begin_value == 0 else (end_value - begin_value) / begin_value
-        is_partial = through is not None and through.year == year and through < pd.Timestamp(year=year, month=12, day=31)
-        fraction = year_fraction(through) if is_partial else 1.0
+        is_ytd = through is not None and through.year == year and through < pd.Timestamp(year=year, month=12, day=31)
+        end_fraction = year_fraction(through) if is_ytd else 1.0
+        fraction = end_fraction - (first_month - 1) / 12
         rows.append(
             {
                 "year": year,
@@ -186,12 +220,93 @@ def simulate_baseline_investment(
                 "shares": shares,
                 "year_end_value": end_value,
                 "year_over_year_return": yoy_return,
-                "is_partial_year": is_partial,
+                "is_partial_year": fraction < 1.0,
+                "is_ytd": is_ytd,
                 "year_fraction": fraction,
-                "period": f"YTD to {through.date()} ({round(fraction * 12, 1):g} of 12 months)" if is_partial else "Full year",
+                "period": period_label(first_month, through if is_ytd else None, fraction * 12),
             }
         )
     return pd.DataFrame(rows)
+
+
+def annualized_returns(frame: pd.DataFrame) -> dict[str, Any]:
+    """Average annual returns for a Baseline result, over its exact period.
+
+    The period runs from the first buy (first trading day of the start month) to the last
+    valuation date, i.e. the data cutoff (the end of the last complete month for bundled data).
+    Its length in years is the sum of each row's `year_fraction`, so it matches the month-level
+    period labels (e.g. Jul 2021 to Nov 2026 = 5 + 5/12 years).
+
+    - time_weighted: the ticker's own compound annual growth over the period (adjusted close,
+      first buy to the end). Ignores contribution sizes, so periods compare fairly.
+    - money_weighted: the internal rate of return of the actual contributions (each dated on its
+      buy date) against the final balance, so it reflects when the money went in.
+    """
+    if frame.empty:
+        raise ValueError("No rows to annualize.")
+    first, last = frame.iloc[0], frame.iloc[-1]
+    years = float(frame["year_fraction"].sum())
+    start_date = pd.Timestamp(first["buy_date"])
+    end_date = pd.Timestamp(last["year_end_date"])
+    growth = float(last["year_end_price"]) / float(first["buy_price"])
+    time_weighted = growth ** (1 / years) - 1 if years > 0 else np.nan
+
+    flows = [
+        (float(row["contribution"]), (pd.Timestamp(row["buy_date"]) - start_date).days / 365.25)
+        for _, row in frame.iterrows()
+        if float(row["contribution"]) > 0
+    ]
+    horizon = (end_date - start_date).days / 365.25
+    final_value = float(last["year_end_value"])
+
+    def surplus(rate: float) -> float:
+        # Final value minus every contribution grown to the end at `rate`; falls as rate rises.
+        return final_value - sum(amount * (1 + rate) ** (horizon - t) for amount, t in flows)
+
+    money_weighted = np.nan
+    if flows and horizon > 0 and final_value > 0:
+        low, high = -0.99, 10.0
+        if surplus(low) >= 0 >= surplus(high):
+            for _ in range(200):
+                mid = (low + high) / 2
+                if surplus(mid) > 0:
+                    low = mid
+                else:
+                    high = mid
+            money_weighted = (low + high) / 2
+
+    return {
+        "time_weighted": time_weighted,
+        "money_weighted": money_weighted,
+        "years": years,
+        "start_date": start_date,
+        "end_date": end_date,
+    }
+
+
+def compare_on_time_vs_late_start(
+    ticker: str,
+    eligible_year: int,
+    late_start_year: int,
+    late_start_month: int,
+    end_year: int,
+    room_assumptions: dict[int, float] | None = None,
+    price_history: PriceHistory | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Run the on-time Baseline and a late start on the same price series.
+
+    Both end up contributing the same total (the late start's catch-up equals the room it
+    skipped), so any gap in final balance comes from time in the market.
+    """
+    history = price_history or get_price_history(ticker, eligible_year, end_year)
+    on_time = simulate_baseline_investment(
+        ticker, eligible_year, end_year, room_assumptions, history, eligible_year=eligible_year
+    )
+    late = simulate_baseline_investment(
+        ticker, late_start_year, end_year, room_assumptions, history,
+        eligible_year=eligible_year, start_month=late_start_month,
+    )
+    return on_time, late
 
 
 def solve_historical_annual_return(

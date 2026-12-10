@@ -13,10 +13,19 @@ The calculations are deterministic (fixed formulas, no randomness). There is no 
 
 ## Modes
 
-- **Baseline:** "What if I had put my full TFSA room into one ticker every year?" Each year's room is
-  invested on the first trading day of January, using adjusted prices (splits and dividends included).
-- **Custom history:** from your contribution history and today's balance, solves for the single
-  annual return you effectively earned.
+- **Baseline:** "What if I had put my full TFSA room into one ticker every year, starting the year I
+  became eligible?" Each year's room is invested on the first trading day of January, using adjusted
+  prices (splits and dividends included).
+- **Baseline (late start):** "I became eligible in year X but started investing in year Y (and month M)."
+  The first contribution is all unused room from X through Y, invested on the first trading day of
+  month M. Every later year adds that year's room in January. A mid-year first year is flagged as a
+  partial year (e.g. "From Jul, 6 of 12 months").
+- **Compare: on time vs late start:** runs both on the same ticker. Total contributions end up equal,
+  so the gap in final balance is the cost of time out of the market.
+- **Custom history:** the free-form tab. From your actual contribution history (catch-up or manual
+  first amount, room or manual yearly amounts, per-year overrides) and today's balance, solves for
+  the single annual return you effectively earned. Use it for irregular histories that the
+  Baseline models don't cover.
 - **Future projection:** projects your balance forward from an assumed annual return and future
   contributions. It also solves for the return needed to reach a target balance.
 - **Portfolio:** placeholder for future multi-asset logic.
@@ -45,8 +54,8 @@ The calculations are deterministic (fixed formulas, no randomness). There is no 
 ## Price data
 
 A few common tickers ship with the repo in `data/prices/`, so they work offline and don't depend
-on Yahoo Finance. Each file keeps only the prices the app uses: the adjusted close on the first and
-last trading day of each year.
+on Yahoo Finance. Each file keeps only the prices the app uses: the adjusted close on the first
+trading day of each month and the last trading day of each year.
 
 | Ticker | What |
 |---|---|
@@ -82,7 +91,17 @@ The repo is set up so that no personal data is ever committed:
   CI and public deployments only see the demo profiles.
 - A test fails if `data/person.json` is ever removed from `.gitignore`.
 
-Profiles only set default birth and eligibility years. Balances you type into the app aren't saved.
+Profiles only set defaults: birth year, first eligible year and, optionally, when you started
+investing:
+
+```json
+{ "name": "My TFSA profile", "birth_year": 1995, "late_start": { "year": 2017, "month": 5 } }
+```
+
+`late_start` sets the starting value for the late-start and Compare tabs. Without it, the profile starts
+in January of its first eligible year. During a session, the late start you enter is shared by both
+tabs, and switching profiles resets it to that profile's default. Balances you type into the app
+aren't saved.
 
 ## License
 

@@ -1,5 +1,9 @@
 {
   "name": "My TFSA profile",
   "birth_year": 1995,
-  "notes": "Copy this file to data/person.json and edit it. data/person.json is gitignored and never committed."
+  "late_start": {
+    "year": 2017,
+    "month": 5
+  },
+  "notes": "Copy this file to data/person.json and edit it. data/person.json is gitignored and never committed. late_start is optional: the year and month (1-12) you started investing; remove it to start in January of your first eligible year."
 }

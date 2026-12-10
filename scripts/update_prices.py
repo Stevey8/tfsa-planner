@@ -5,9 +5,10 @@ Usage:
     python scripts/update_prices.py SPY XIU.TO # refresh selected tickers only
 
 Writes one CSV per ticker and updates data/prices/manifest.json. Each CSV keeps only
-the points the app uses: the first and last trading day of each year (adjusted close).
-Daily history is downloaded but never stored, which keeps the files tiny and avoids
-redistributing Yahoo's full price history.
+the points the app uses (adjusted close): the first trading day of each month (buy
+dates, including mid-year starts) and the last trading day of each year (year-end
+values). Daily history is downloaded but never stored, which keeps the files small and
+avoids redistributing Yahoo's full price history.
 
 Cutoff rule: data stops at the last day of the most recent COMPLETE month. Run on
 2026-12-10 it stops at 2026-11-30; December 2026 only gets added once it's January 2027.
@@ -40,10 +41,12 @@ BUNDLED_TICKERS: dict[str, dict[str, str]] = {
 }
 
 
-def annual_points(series):
-    """First and last trading day of each year (the last point of the current year is the cutoff)."""
-    keep = series.groupby(series.index.year).apply(lambda s: s.iloc[[0, -1]]).droplevel(0)
-    return keep[~keep.index.duplicated()].sort_index()
+def sampled_points(series):
+    """First trading day of each month + last trading day of each year (or the cutoff)."""
+    month_firsts = series.groupby([series.index.year, series.index.month]).head(1)
+    year_lasts = series.groupby(series.index.year).tail(1)
+    keep = series.loc[month_firsts.index.union(year_lasts.index)]
+    return keep.sort_index()
 
 
 def last_complete_month_end(today: date) -> date:
@@ -63,7 +66,7 @@ def refresh(tickers: list[str], today: date | None = None) -> None:
             raise SystemExit(f"No data returned for {ticker}; manifest left unchanged.")
         series = close_series(history).round(4)
         series = series[series.index.date <= cutoff]
-        series = annual_points(series)
+        series = sampled_points(series)
         series.index.name = "date"
         series.rename("close").to_csv(PRICES_DIR / f"{ticker}.csv")
         entries[ticker] = {
@@ -75,7 +78,7 @@ def refresh(tickers: list[str], today: date | None = None) -> None:
         print(f"{ticker}: {len(series)} rows, {entries[ticker]['first_date']} to {entries[ticker]['last_date']}")
     manifest = {
         "source": "Yahoo Finance via yfinance, close adjusted for splits and dividends (auto_adjust=True)",
-        "content": "First and last trading day of each year only; the final point stops at the cutoff",
+        "content": "First trading day of each month and last trading day of each year only; the final point stops at the cutoff",
         "terms": "Data from Yahoo Finance, included for illustration only. Not covered by this repo's MIT license.",
         "updated": str(date.today()),
         "cutoff": str(cutoff),

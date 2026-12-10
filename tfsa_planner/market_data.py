@@ -1,8 +1,8 @@
 """Price data: bundled static CSV snapshots first, live Yahoo Finance as a fallback.
 
 Static snapshots live in data/prices/<TICKER>.csv with metadata in
-data/prices/manifest.json. They hold only the first and last trading day of each
-year (adjusted close), which is all the Baseline simulation reads. They stop at the end of the last complete
+data/prices/manifest.json. They hold only the first trading day of each month and the
+last trading day of each year (adjusted close), which is all the Baseline models read. They stop at the end of the last complete
 month; regenerate them with `python scripts/update_prices.py`.
 """
 

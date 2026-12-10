@@ -53,3 +53,36 @@ def test_personal_profile_is_gitignored():
     except FileNotFoundError:
         pytest.skip("git not available")
     assert result.returncode == 0, "data/person.json must stay in .gitignore"
+
+
+def test_late_start_parsed_and_defaulted(tmp_path):
+    from tfsa_planner.profiles import read_profile
+
+    with_late = read_profile(write(tmp_path / "a.json", {"birth_year": 2001, "late_start": {"year": 2023, "month": 2}}), "a")
+    assert with_late.default_late_start() == (2023, 2)
+    without = read_profile(write(tmp_path / "b.json", {"birth_year": 2001}), "b")
+    assert without.late_start_year is None
+    assert without.default_late_start() == (2019, 1)
+
+
+@pytest.mark.parametrize(
+    "late", [{"year": 2018, "month": 1}, {"year": 2023, "month": 13}], ids=["before-eligible", "bad-month"]
+)
+def test_invalid_late_start_rejected(tmp_path, late):
+    from tfsa_planner.profiles import read_profile
+
+    with pytest.raises(ValueError):
+        read_profile(write(tmp_path / "c.json", {"birth_year": 2001, "late_start": late}), "c")
+
+
+def test_committed_profiles_late_start_setup():
+    from tfsa_planner.profiles import read_profile
+
+    demos = {p.key: p for p in available_profiles(personal_path=Path("/nonexistent"), demo_dir=DEMO_PROFILES_DIR)}
+    assert demos["demo_since_2009"].default_late_start() == (2014, 3)
+    assert demos["demo_early_career"].default_late_start() == (2019, 9)
+    # At least one profile has no late start: it begins in January of its first eligible year.
+    assert demos["demo_recent"].late_start_year is None
+    assert demos["demo_recent"].default_late_start() == (2024, 1)
+    example = read_profile(PERSONAL_PROFILE_PATH.parent / "person.example.json", "example")
+    assert example.default_late_start() == (2017, 5)

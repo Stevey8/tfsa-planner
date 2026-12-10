@@ -1,6 +1,6 @@
 {
   "source": "Yahoo Finance via yfinance, close adjusted for splits and dividends (auto_adjust=True)",
-  "content": "First and last trading day of each year only; the final point stops at the cutoff",
+  "content": "First trading day of each month and last trading day of each year only; the final point stops at the cutoff",
   "terms": "Data from Yahoo Finance, included for illustration only. Not covered by this repo's MIT license.",
   "updated": "2026-12-10",
   "cutoff": "2026-11-30",
@@ -10,35 +10,35 @@
       "currency": "USD",
       "first_date": "2009-01-02",
       "last_date": "2026-11-30",
-      "rows": 36
+      "rows": 233
     },
     "QQQ": {
       "name": "Invesco QQQ Trust (Nasdaq-100)",
       "currency": "USD",
       "first_date": "2009-01-02",
       "last_date": "2026-11-30",
-      "rows": 36
+      "rows": 233
     },
     "RY.TO": {
       "name": "Royal Bank of Canada",
       "currency": "CAD",
       "first_date": "2009-01-02",
       "last_date": "2026-11-30",
-      "rows": 36
+      "rows": 233
     },
     "SPY": {
       "name": "SPDR S&P 500 ETF Trust",
       "currency": "USD",
       "first_date": "2009-01-02",
       "last_date": "2026-11-30",
-      "rows": 36
+      "rows": 233
     },
     "XIU.TO": {
       "name": "iShares S&P/TSX 60 Index ETF",
       "currency": "CAD",
       "first_date": "2009-01-02",
       "last_date": "2026-11-30",
-      "rows": 36
+      "rows": 233
     }
   }
 }

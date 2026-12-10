@@ -9,10 +9,14 @@ from tfsa_planner.core import (
     FIRST_TFSA_YEAR,
     FUTURE_ROOM_ASSUMPTION,
     LAST_CONFIRMED_ROOM_YEAR,
+    MONTH_NAMES,
+    annualized_returns,
     build_custom_contribution_schedule,
+    compare_on_time_vs_late_start,
     contribution_room_for_year,
     contribution_schedule_frame,
     first_eligible_year,
+    opening_catch_up_amount,
     parse_year_amount_overrides,
     project_balance,
     simulate_baseline_investment,
@@ -38,14 +42,155 @@ def money_frame(frame: pd.DataFrame, columns: list[str], formatter=fmt_money) ->
     return rendered
 
 
-def display_chart(frame: pd.DataFrame, x: str, y: str, title: str, color: str | None = None) -> None:
+def display_chart(
+    frame: pd.DataFrame, x: str, y: str, title: str, color: str | None = None, x_range: tuple[int, int] | None = None
+) -> None:
     if frame.empty:
         st.info("No data to chart yet.")
         return
     px = importlib.import_module("plotly.express")
     fig = px.line(frame, x=x, y=y, color=color, markers=True, title=title)
     fig.update_layout(height=420)
-    st.plotly_chart(fig, use_container_width=True)
+    if x_range is not None:
+        fig.update_xaxes(range=[x_range[0] - 0.3, x_range[1] + 0.3], dtick=1)
+    st.plotly_chart(fig, width="stretch")
+
+
+DEFAULT_END_YEAR = 2026
+BASELINE_MODES = ["Baseline", "Baseline (late start)", "Compare: on time vs late start"]
+
+
+def data_notes(history, ticker: str, frame: pd.DataFrame) -> None:
+    if history.source == "static":
+        st.caption(f"Prices: bundled Yahoo Finance snapshot through {history.as_of}.")
+    else:
+        st.caption("Prices: fetched live from Yahoo Finance.")
+    latest = frame.iloc[-1]
+    if bool(latest["is_ytd"]):
+        st.info(
+            f"{int(latest['year'])} is year-to-date ({latest['period'].split('(')[1].rstrip(')')}), "
+            "not a full year. Its return covers only that period and is not annualized."
+        )
+    if history.currency != "CAD":
+        shown = history.currency or "the ticker's own trading currency"
+        st.warning(
+            f"{ticker} prices are in {shown}, not CAD. Only the ticker's percentage return is applied "
+            "to your CAD contributions; exchange-rate changes are not modelled."
+        )
+
+
+def baseline_table(frame: pd.DataFrame, currency: str | None) -> pd.DataFrame:
+    price_label = currency or "native"
+    table = frame[["year", "period", "buy_date", "contribution", "buy_price", "year_end_price", "cumulative_contributions", "year_end_value", "year_over_year_return"]]
+    table = money_frame(table, ["buy_price", "year_end_price"], lambda value: f"{value:,.2f} {price_label}")
+    table = money_frame(table, ["contribution", "cumulative_contributions", "year_end_value"])
+    return table.rename(
+        columns={
+            "buy_price": f"buy_price ({price_label})",
+            "year_end_price": f"year_end_price ({price_label})",
+            "year_end_value": "year_end_value (CAD)",
+        }
+    )
+
+
+def show_baseline_results(
+    frame: pd.DataFrame, history, ticker: str, title: str, axis_start_year: int | None = None
+) -> None:
+    latest = frame.iloc[-1]
+    ytd = bool(latest["is_ytd"])
+    full_years = int((~frame["is_partial_year"]).sum())
+    partial_years = len(frame) - full_years
+    annual = annualized_returns(frame)
+    period = f"{annual['start_date']:%b %Y} – {annual['end_date']:%b %Y}"
+    metrics = st.columns(5)
+    metrics[0].metric("Final balance" + (" (YTD)" if ytd else ""), fmt_money(latest["year_end_value"]))
+    metrics[1].metric("Total contributions", fmt_money(latest["cumulative_contributions"]))
+    return_label = f"{int(latest['year'])} return" + (" (YTD)" if ytd else "")
+    metrics[2].metric(return_label, f"{latest['year_over_year_return'] * 100:,.2f}%")
+    metrics[3].metric(f"Avg annual return ({period})", f"{annual['time_weighted'] * 100:,.2f}%")
+    metrics[4].metric("Years modeled", f"{full_years} + {partial_years} partial" if partial_years else f"{full_years}")
+    money_weighted = annual["money_weighted"]
+    mw_text = "n/a" if pd.isna(money_weighted) else f"{money_weighted * 100:,.2f}%"
+    st.caption(
+        f"Avg annual return is time-weighted: the ticker's compound annual growth over {annual['years']:.2f} years, "
+        f"from the first trading day of {annual['start_date']:%b %Y} to {annual['end_date'].date()}. "
+        f"Money-weighted (IRR), which accounts for when each contribution went in: {mw_text}."
+    )
+    data_notes(history, ticker, frame)
+    st.dataframe(baseline_table(frame, history.currency), width="stretch")
+    chart_source = frame[["year", "year_end_value", "cumulative_contributions"]]
+    first_year = int(frame["year"].min())
+    if axis_start_year is not None and axis_start_year < first_year:
+        # Years between eligibility and the late start: nothing invested yet, so plot zeros.
+        idle = pd.DataFrame({"year": range(axis_start_year, first_year), "year_end_value": 0.0, "cumulative_contributions": 0.0})
+        chart_source = pd.concat([idle, chart_source], ignore_index=True)
+    chart_frame = chart_source.melt("year", var_name="series", value_name="value")
+    x_start = axis_start_year if axis_start_year is not None else first_year
+    display_chart(chart_frame, "year", "value", title, "series", x_range=(x_start, int(frame["year"].max())))
+
+
+def ticker_and_end_year(prefix: str) -> tuple[str, int]:
+    c1, c2 = st.columns(2)
+    with c1:
+        ticker = st.text_input("Ticker", value="SPY", key=f"{prefix}_ticker").upper().strip()
+    with c2:
+        end_year = st.number_input(
+            "End year", min_value=FIRST_TFSA_YEAR, max_value=2100, value=DEFAULT_END_YEAR, step=1, key=f"{prefix}_end"
+        )
+    st.caption(
+        "Bundled offline data: " + ", ".join(static_tickers()) + ". Other tickers are fetched live from Yahoo Finance."
+    )
+    return ticker, int(end_year)
+
+
+# The late start is shared by the "Baseline (late start)" and "Compare" tabs. Streamlit drops a
+# widget's state when its tab isn't shown, so the value lives in its own session keys
+# (_late_year / _late_month) and is copied into the widgets each run.
+LATE_YEAR_KEY, LATE_MONTH_KEY = "late_start_year", "late_start_month"
+
+
+def reset_late_start_on_profile_change(profile) -> None:
+    marker = (profile.key, profile.birth_year, profile.first_eligible_year)
+    if st.session_state.get("_late_profile") != marker:
+        st.session_state["_late_profile"] = marker
+        st.session_state["_late_year"], st.session_state["_late_month"] = profile.default_late_start()
+
+
+def remember_late_start() -> None:
+    st.session_state["_late_year"] = st.session_state[LATE_YEAR_KEY]
+    st.session_state["_late_month"] = st.session_state[LATE_MONTH_KEY]
+
+
+def late_start_inputs(eligible: int, end_year: int) -> tuple[int, int]:
+    max_year = max(eligible, end_year)
+    st.session_state[LATE_YEAR_KEY] = min(max(int(st.session_state["_late_year"]), eligible), max_year)
+    st.session_state[LATE_MONTH_KEY] = int(st.session_state["_late_month"])
+    c1, c2 = st.columns(2)
+    with c1:
+        start_year = st.number_input(
+            "Started investing (year)",
+            min_value=eligible,
+            max_value=max_year,
+            step=1,
+            key=LATE_YEAR_KEY,
+            on_change=remember_late_start,
+        )
+    with c2:
+        start_month = st.selectbox(
+            "Started investing (month)",
+            list(range(1, 13)),
+            format_func=lambda m: MONTH_NAMES[m - 1],
+            key=LATE_MONTH_KEY,
+            on_change=remember_late_start,
+        )
+    st.caption("Shared with the other late-start tab. Defaults come from the selected profile.")
+    catch_up = opening_catch_up_amount(eligible, int(start_year))
+    st.caption(
+        f"First contribution: {fmt_money(catch_up)}, all unused room from {eligible} through {int(start_year)}, "
+        f"invested on the first trading day of {MONTH_NAMES[start_month - 1]} {int(start_year)}. "
+        "Every later year adds that year's room in January."
+    )
+    return int(start_year), int(start_month)
 
 
 FIRST_YEAR_HELP = (
@@ -86,71 +231,118 @@ with st.sidebar:
         f"Room uses official CRA limits through {LAST_CONFIRMED_ROOM_YEAR}; "
         f"later years assume C${FUTURE_ROOM_ASSUMPTION:,.0f}/year."
     )
-    mode = st.selectbox("Mode", ["Baseline", "Custom history", "Future projection", "Portfolio placeholder"], key="mode")
+    mode = st.selectbox("Mode", BASELINE_MODES + ["Custom history", "Future projection", "Portfolio placeholder"], key="mode")
+    eligible = int(first_year_input)
+    reset_late_start_on_profile_change(profile)
 
 
 if mode == "Baseline":
-    st.subheader("Baseline model")
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        ticker = st.text_input("Ticker", value="SPY").upper().strip()
-    with c2:
-        start_year = st.number_input(
-            "Start year", min_value=FIRST_TFSA_YEAR, max_value=2100, value=int(first_year_input), step=1
-        )
-    with c3:
-        end_year = st.number_input("End year", min_value=1900, max_value=2100, value=2026, step=1)
-
-    st.write("Each year contributes the available TFSA room on the first trading day of the year.")
-    st.caption(
-        "Bundled offline data: " + ", ".join(static_tickers()) + ". Other tickers are fetched live from Yahoo Finance."
+    st.subheader("Baseline: invest from your first eligible year")
+    ticker, end_year = ticker_and_end_year("baseline")
+    st.write(
+        f"Starts in your first eligible year ({eligible}) and invests each year's full TFSA room on the "
+        "first trading day of January. For a later start, use Baseline (late start)."
     )
     if st.button("Run baseline simulation", type="primary"):
         try:
-            history = get_price_history(ticker, int(start_year), int(end_year))
-            frame = simulate_baseline_investment(ticker, int(start_year), int(end_year), price_history=history)
-            latest = frame.iloc[-1]
-            partial = bool(latest["is_partial_year"])
-            full_years = int((~frame["is_partial_year"]).sum())
-            metrics = st.columns(4)
-            metrics[0].metric("Final balance" + (" (YTD)" if partial else ""), fmt_money(latest["year_end_value"]))
-            metrics[1].metric("Total contributions", fmt_money(latest["cumulative_contributions"]))
-            return_label = f"{int(latest['year'])} YTD return" if partial else "Latest year return"
-            metrics[2].metric(return_label, f"{latest['year_over_year_return'] * 100:,.2f}%")
-            metrics[3].metric("Years modeled", f"{full_years} + YTD" if partial else f"{full_years}")
+            history = get_price_history(ticker, eligible, end_year)
+            frame = simulate_baseline_investment(ticker, eligible, end_year, price_history=history, eligible_year=eligible)
+            show_baseline_results(frame, history, ticker, f"Baseline balance vs contributions for {ticker}")
+        except Exception as error:
+            st.error(str(error))
 
-            if history.source == "static":
-                st.caption(f"Prices: bundled Yahoo Finance snapshot through {history.as_of}.")
-            else:
-                st.caption("Prices: fetched live from Yahoo Finance.")
-            if partial:
-                st.info(
-                    f"{int(latest['year'])} is year-to-date ({latest['period'].split('(')[1].rstrip(')')}), "
-                    "not a full year. Its return covers only that period and is not annualized."
-                )
-
-            currency = history.currency
-            if currency != "CAD":
-                shown = currency or "the ticker's own trading currency"
-                st.warning(
-                    f"{ticker} prices are in {shown}, not CAD. Only the ticker's percentage return is applied "
-                    "to your CAD contributions; exchange-rate changes are not modelled."
-                )
-            price_label = currency or "native"
-            table = frame[["year", "period", "contribution", "buy_price", "year_end_price", "cumulative_contributions", "year_end_value", "year_over_year_return"]]
-            table = money_frame(table, ["buy_price", "year_end_price"], lambda value: f"{value:,.2f} {price_label}")
-            table = money_frame(table, ["contribution", "cumulative_contributions", "year_end_value"])
-            table = table.rename(
-                columns={
-                    "buy_price": f"buy_price ({price_label})",
-                    "year_end_price": f"year_end_price ({price_label})",
-                    "year_end_value": "year_end_value (CAD)",
-                }
+elif mode == "Baseline (late start)":
+    st.subheader("Baseline (late start): eligible earlier, started investing later")
+    ticker, end_year = ticker_and_end_year("late")
+    start_year, start_month = late_start_inputs(eligible, end_year)
+    if st.button("Run late-start simulation", type="primary"):
+        try:
+            history = get_price_history(ticker, start_year, end_year)
+            frame = simulate_baseline_investment(
+                ticker, start_year, end_year, price_history=history, eligible_year=eligible, start_month=start_month
             )
-            st.dataframe(table, use_container_width=True)
+            show_baseline_results(
+                frame,
+                history,
+                ticker,
+                f"Late start ({MONTH_NAMES[start_month - 1]} {start_year}) for {ticker}",
+                axis_start_year=eligible,
+            )
+        except Exception as error:
+            st.error(str(error))
 
-            chart_frame = frame[["year", "year_end_value", "cumulative_contributions"]].melt("year", var_name="series", value_name="value")
-            display_chart(chart_frame, "year", "value", f"Baseline balance vs contributions for {ticker}", "series")
+elif mode == "Compare: on time vs late start":
+    st.subheader("Compare: on time vs late start")
+    st.write(
+        f"Same ticker, same total contributions. **On time** invests from January {eligible}; **late start** "
+        "puts all the skipped room in at once when it starts. The gap is the cost of time out of the market."
+    )
+    ticker, end_year = ticker_and_end_year("compare")
+    start_year, start_month = late_start_inputs(eligible, end_year)
+    if st.button("Run comparison", type="primary"):
+        try:
+            history = get_price_history(ticker, eligible, end_year)
+            on_time, late = compare_on_time_vs_late_start(
+                ticker, eligible, start_year, start_month, end_year, price_history=history
+            )
+            on_final = float(on_time.iloc[-1]["year_end_value"])
+            late_final = float(late.iloc[-1]["year_end_value"])
+            ytd = " (YTD)" if bool(on_time.iloc[-1]["is_ytd"]) else ""
+            metrics = st.columns(4)
+            metrics[0].metric(f"On time: final balance{ytd}", fmt_money(on_final))
+            metrics[1].metric(f"Late start: final balance{ytd}", fmt_money(late_final))
+            metrics[2].metric("Cost of starting late", fmt_money(on_final - late_final))
+            metrics[3].metric("Total contributed (both)", fmt_money(float(on_time.iloc[-1]["cumulative_contributions"])))
+
+            def pct(value: float) -> str:
+                return "n/a" if pd.isna(value) else f"{value * 100:,.2f}%"
+
+            last_year = int(on_time.iloc[-1]["year"])
+            returns_rows = []
+            for name, result in [("On time", on_time), (f"Late start ({MONTH_NAMES[start_month - 1]} {start_year})", late)]:
+                annual = annualized_returns(result)
+                returns_rows.append(
+                    {
+                        "model": name,
+                        "period": f"{annual['start_date']:%b %Y} – {annual['end_date']:%b %Y}",
+                        "years": round(annual["years"], 2),
+                        "avg annual return (time-weighted)": pct(annual["time_weighted"]),
+                        "money-weighted (IRR)": pct(annual["money_weighted"]),
+                        f"{last_year} return{ytd}": pct(float(result.iloc[-1]["year_over_year_return"])),
+                    }
+                )
+            st.dataframe(pd.DataFrame(returns_rows).set_index("model"), width="stretch")
+            st.caption(
+                "Time-weighted: the ticker's compound annual growth from each model's first buy to the end of the data. "
+                "Money-weighted (IRR): the annual rate the actual contributions earned, given when each went in."
+            )
+            data_notes(history, ticker, on_time)
+
+            label_late = f"Late start ({MONTH_NAMES[start_month - 1]} {start_year})"
+            chart = pd.concat(
+                [
+                    on_time[["year", "year_end_value"]].assign(series="On time"),
+                    late[["year", "year_end_value"]].assign(series=label_late),
+                    on_time[["year", "cumulative_contributions"]]
+                    .rename(columns={"cumulative_contributions": "year_end_value"})
+                    .assign(series="Contributions (on time)"),
+                    late[["year", "cumulative_contributions"]]
+                    .rename(columns={"cumulative_contributions": "year_end_value"})
+                    .assign(series="Contributions (late start)"),
+                ]
+            )
+            display_chart(chart, "year", "year_end_value", f"On time vs late start for {ticker}", "series")
+
+            merged = on_time[["year", "period", "contribution", "year_end_value"]].merge(
+                late[["year", "period", "contribution", "year_end_value"]],
+                on="year",
+                how="left",
+                suffixes=(" (on time)", " (late)"),
+            )
+            money_cols = [c for c in merged.columns if c.startswith(("contribution", "year_end_value"))]
+            merged[money_cols] = merged[money_cols].fillna(0.0)
+            merged["period (late)"] = merged["period (late)"].fillna("Not started")
+            st.dataframe(money_frame(merged, money_cols), width="stretch")
         except Exception as error:
             st.error(str(error))
 
@@ -158,7 +350,9 @@ elif mode == "Custom history":
     st.subheader("Custom history analysis")
     c1, c2, c3 = st.columns(3)
     with c1:
-        start_year = st.number_input("TFSA started", min_value=1900, max_value=2100, value=2023, step=1)
+        start_year = st.number_input(
+            "TFSA started", min_value=eligible, max_value=2100, value=eligible, step=1, help="Can't be before your first eligible year."
+        )
     with c2:
         valuation_year = st.number_input("Valuation year", min_value=1900, max_value=2100, value=2026, step=1)
     with c3:
@@ -202,7 +396,7 @@ elif mode == "Custom history":
                 st.metric("Implied annual return", f"{implied_return * 100:,.2f}%")
                 st.metric("Today's balance", fmt_money(today_balance))
 
-                st.dataframe(money_frame(analysis_frame, ["amount", "reconstructed_balance"]), use_container_width=True)
+                st.dataframe(money_frame(analysis_frame, ["amount", "reconstructed_balance"]), width="stretch")
                 display_chart(analysis_frame, "year", "reconstructed_balance", "Historical balance reconstructed to today")
                 st.caption("Today's balance is anchored to today's date. The valuation year only controls how much of the historical growth view you want to display.")
         except Exception as error:
@@ -236,7 +430,7 @@ elif mode == "Future projection":
             st.metric("Projected final balance", fmt_money(final_balance))
             st.metric("Year 1 projected balance", fmt_money(first_year_value))
             display_chart(frame, "year_ahead", "projected_balance", "Projected balance over time")
-            st.dataframe(money_frame(frame, ["contribution", "projected_balance"]), use_container_width=True)
+            st.dataframe(money_frame(frame, ["contribution", "projected_balance"]), width="stretch")
 
             try:
                 required_return = solve_future_return_for_target(float(current_balance), contributions, float(target_balance))

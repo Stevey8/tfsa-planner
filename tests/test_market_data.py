@@ -29,8 +29,9 @@ def test_static_csv_is_clean(ticker):
     assert prices.index.min().year == 2009
     assert (prices > 0).all()
     assert not prices.isna().any()
-    # Only the first and last trading day of each year are bundled.
-    assert prices.groupby(prices.index.year).size().max() <= 2
+    # Only the first trading day of each month + the last trading day of each year are bundled.
+    assert prices.groupby(prices.index.year).size().max() <= 13
+    assert prices.groupby([prices.index.year, prices.index.month]).size().max() <= 2
     assert set(prices.index.year) == set(range(2009, 2027))
 
 
