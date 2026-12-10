@@ -50,9 +50,10 @@ def test_baseline_mode_runs_on_bundled_data(app):
     # Default run is SPY through 2026; bundled data stops 2026-11-30, so 2026 is year-to-date.
     assert at.metric[0].label == "Final balance (YTD)"
     assert at.metric[0].value.startswith("C$")
-    assert at.metric[2].label == "2026 return (YTD)"
-    assert at.metric[3].label.startswith("Avg annual return (Jan ") and at.metric[3].label.endswith("Nov 2026)")
-    assert at.metric[3].value.endswith("%")
+    assert "." not in at.metric[0].value  # whole dollars in headline boxes
+    assert at.metric[2].label.startswith("Avg annual return (Jan ") and at.metric[2].label.endswith("Nov 2026)")
+    assert at.metric[2].value.endswith("%")
+    assert at.metric[3].label == "2026 return (YTD)"
     assert any("USD" in w.value for w in at.warning)
 
 

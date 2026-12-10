@@ -34,6 +34,11 @@ def fmt_money(value: float) -> str:
     return f"C${value:,.2f}"
 
 
+def fmt_money_whole(value: float) -> str:
+    """Whole dollars for headline st.metric boxes, so they don't get cut off at narrow widths."""
+    return f"C${value:,.0f}"
+
+
 def money_frame(frame: pd.DataFrame, columns: list[str], formatter=fmt_money) -> pd.DataFrame:
     rendered = frame.copy()
     for column in columns:
@@ -137,13 +142,15 @@ def show_baseline_results(
     partial_years = len(frame) - full_years
     annual = annualized_returns(frame)
     period = f"{annual['start_date']:%b %Y} – {annual['end_date']:%b %Y}"
-    metrics = st.columns(5)
-    metrics[0].metric("Final balance" + (" (YTD)" if ytd else ""), fmt_money(latest["year_end_value"]))
-    metrics[1].metric("Total contributions", fmt_money(latest["cumulative_contributions"]))
+    # Two rows (3 + 2) rather than 5 across: five boxes are too narrow on a laptop with the sidebar open.
+    top = st.columns(3)
+    top[0].metric("Final balance" + (" (YTD)" if ytd else ""), fmt_money_whole(latest["year_end_value"]))
+    top[1].metric("Total contributions", fmt_money_whole(latest["cumulative_contributions"]))
+    top[2].metric(f"Avg annual return ({period})", f"{annual['time_weighted'] * 100:,.2f}%")
+    bottom = st.columns(3)
     return_label = f"{int(latest['year'])} return" + (" (YTD)" if ytd else "")
-    metrics[2].metric(return_label, f"{latest['year_over_year_return'] * 100:,.2f}%")
-    metrics[3].metric(f"Avg annual return ({period})", f"{annual['time_weighted'] * 100:,.2f}%")
-    metrics[4].metric("Years modeled", f"{full_years} + {partial_years} partial" if partial_years else f"{full_years}")
+    bottom[0].metric(return_label, f"{latest['year_over_year_return'] * 100:,.2f}%")
+    bottom[1].metric("Years modeled", f"{full_years} + {partial_years} partial" if partial_years else f"{full_years}")
     money_weighted = annual["money_weighted"]
     mw_text = "n/a" if pd.isna(money_weighted) else f"{money_weighted * 100:,.2f}%"
     st.caption(
@@ -343,11 +350,14 @@ elif mode == "Compare: on time vs late start":
             on_final = float(on_time.iloc[-1]["year_end_value"])
             late_final = float(late.iloc[-1]["year_end_value"])
             ytd = " (YTD)" if bool(on_time.iloc[-1]["is_ytd"]) else ""
-            metrics = st.columns(4)
-            metrics[0].metric(f"On time: final balance{ytd}", fmt_money(on_final))
-            metrics[1].metric(f"Late start: final balance{ytd}", fmt_money(late_final))
-            metrics[2].metric("Cost of starting late", fmt_money(on_final - late_final))
-            metrics[3].metric("Total contributed (both)", fmt_money(float(on_time.iloc[-1]["cumulative_contributions"])))
+            top = st.columns(2)
+            top[0].metric(f"On time: final balance{ytd}", fmt_money_whole(on_final))
+            top[1].metric(f"Late start: final balance{ytd}", fmt_money_whole(late_final))
+            bottom = st.columns(2)
+            bottom[0].metric("Cost of starting late", fmt_money_whole(on_final - late_final))
+            bottom[1].metric(
+                "Total contributed (both)", fmt_money_whole(float(on_time.iloc[-1]["cumulative_contributions"]))
+            )
 
             def pct(value: float) -> str:
                 return "n/a" if pd.isna(value) else f"{value * 100:,.2f}%"
@@ -454,7 +464,7 @@ elif mode == CUSTOM_HISTORY:
                 analysis_frame = analysis_frame[analysis_frame["year"] <= int(valuation_year)]
 
                 st.metric("Implied annual return", f"{implied_return * 100:,.2f}%")
-                st.metric("Today's balance", fmt_money(today_balance))
+                st.metric("Today's balance", fmt_money_whole(today_balance))
 
                 st.dataframe(money_frame(analysis_frame, ["amount", "reconstructed_balance"]), width="stretch")
                 display_chart(analysis_frame, "year", "reconstructed_balance", "Historical balance reconstructed to today")
@@ -487,8 +497,8 @@ elif mode == FUTURE_PROJECTION:
             frame = project_balance(float(current_balance), float(annual_return), contributions)
             first_year_value = frame.iloc[0]["projected_balance"] if not frame.empty else float(current_balance)
             final_balance = frame.iloc[-1]["projected_balance"] if not frame.empty else float(current_balance)
-            st.metric("Projected final balance", fmt_money(final_balance))
-            st.metric("Year 1 projected balance", fmt_money(first_year_value))
+            st.metric("Projected final balance", fmt_money_whole(final_balance))
+            st.metric("Year 1 projected balance", fmt_money_whole(first_year_value))
             display_chart(frame, "year_ahead", "projected_balance", "Projected balance over time")
             st.dataframe(money_frame(frame, ["contribution", "projected_balance"]), width="stretch")
 
