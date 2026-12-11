@@ -106,7 +106,6 @@ MAIN_MODES = [BASELINE, LATE_START, COMPARISON, ROOM_TABLE, CUSTOM_HISTORY, FUTU
 # When one is ready it moves to MAIN_MODES as "(beta)".
 WIP_MODES = ["(WIP) Probabilistic projection", "(WIP) Portfolio", "(WIP) Withdrawals"]
 MODE_OPTIONS = MAIN_MODES + WIP_MODES
-MODE_HELP = "Greyed-out (WIP) modes are still in development and can't be opened yet."
 
 
 def block_wip_modes() -> None:
@@ -484,7 +483,7 @@ with st.sidebar:
     reset_late_start_on_profile_change(profile)
     reset_comparison_on_eligibility_change(profile, eligible)
 
-    mode = st.selectbox("Mode", MODE_OPTIONS, key="mode", help=MODE_HELP, on_change=block_wip_modes)
+    mode = st.selectbox("Mode", MODE_OPTIONS, key="mode", on_change=block_wip_modes)
 
 st.html(wip_option_css() + PAIR_CSS)
 if "_wip_picked" in st.session_state:
@@ -664,7 +663,7 @@ elif mode == CUSTOM_HISTORY:
             "TFSA started", min_value=eligible, max_value=2100, value=eligible, step=1, help="Can't be before your first eligible year."
         )
     with c2:
-        valuation_year = st.number_input("Valuation year", min_value=1900, max_value=2100, value=2026, step=1)
+        valuation_year = st.number_input("Valuation year", min_value=1900, max_value=2100, value=CURRENT_YEAR, step=1)
     with c3:
         today_date = st.date_input("Today's date", value=pd.Timestamp.now().date())
 

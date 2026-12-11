@@ -8,16 +8,16 @@ A Streamlit app for planning a Canadian **TFSA** (Tax-Free Savings Account).
 really costs. Pick a profile and a ticker, then click Run.
 
 Profile and mode are in the sidebar (on a phone, tap **»** at the top left). The ticker defaults to
-SPY (the **?** next to it lists the bundled tickers), and the app remembers the last ticker, end date and late start you entered as you switch modes. The
-end date (year and month) defaults to the last complete month. Each profile's details
-(birth year, the year it turns 18, first eligible year, investing start) show under the profile
-picker. The layout works on phones and laptops.
+SPY (the **?** next to it lists the bundled tickers), and the end date (year and month) defaults to
+the last complete month. The app remembers the last ticker, end date and late start you entered as
+you switch modes. Each profile's details (birth year, the year it turns 18, first eligible year,
+investing start) show under the profile picker. The layout works on phones and laptops.
 
 **For illustration only. Not financial advice.**
 
 > **Everything is in Canadian dollars (CAD).** Contribution room, contributions, balances and
-> results are all CAD. Baseline mode uses only a ticker's price return, so CAD contributions
-> grow at that ticker's return.
+> results are all CAD. The Baseline modes use only a ticker's percentage return (adjusted for splits
+> and dividends), so CAD contributions grow at that ticker's return.
 
 The calculations are deterministic (fixed formulas, no randomness). There is no database and no login.
 **This version assumes no withdrawals.**
@@ -67,7 +67,8 @@ will become beta modes once they work.
   (`FUTURE_ROOM_ASSUMPTION`). The real limit is indexed to inflation, rounded to the nearest $500,
   and announced by CRA each November. Indexation has never lowered it, so 7,500 works as a
   conservative floor. Add each new limit to the table when CRA announces it.
-- **Timing:** contributions are one lump sum per year at the start of the year, and returns compound annually.
+- **Timing:** each year's room goes in as one lump sum on the first trading day of January (a late
+  start's catch-up goes in on the first trading day of its start month).
 - **End month:** the final year is valued at the end of the chosen end month. An end before December
   makes it a partial year (e.g. "to Jun 2024", 6 of 12 months); its return covers only that part and
   is not annualized. Bundled data has one price per month, so a month-end value uses the first
@@ -155,9 +156,9 @@ pytest
 ```
 
 The tests cover the room rules, contribution schedules, solvers, the bundled price data and its
-month-end cutoff, profile privacy, and a headless run of every available app mode (Streamlit
-`AppTest`), including a check that the WIP modes can't be opened. The tests never call Yahoo Finance. GitHub Actions runs them on every push and pull request
-(`.github/workflows/ci.yml`).
+month-end cutoff, end months, profile privacy, and a headless run of every available app mode
+(Streamlit `AppTest`), including a check that the WIP modes can't be opened. The tests never call
+Yahoo Finance. GitHub Actions runs them on every push and pull request (`.github/workflows/ci.yml`).
 
 ## Project layout
 

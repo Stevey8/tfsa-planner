@@ -109,6 +109,7 @@ def test_profile_names_are_short_with_details_below(app):
 def test_mode_dropdown_order(app):
     assert app.selectbox(key="mode").options == LIVE_MODES + WIP
     assert app.sidebar.selectbox(key="mode").value == "Baseline"
+    assert not app.selectbox(key="mode").help  # no tooltip: the greyed-out (WIP) labels speak for themselves
 
 
 @pytest.mark.parametrize("wip", WIP)
