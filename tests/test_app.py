@@ -50,7 +50,33 @@ def test_baseline_mode_runs_on_bundled_data(app):
 
 
 def test_first_eligible_year_help_text(app):
-    assert any("became a Canadian resident" in c.value for c in app.sidebar.caption)
+    rule = next(c.value for c in app.sidebar.caption if "became a Canadian resident" in c.value)
+    assert "whichever is later" in rule
+    assert "1. the year you turned 18 (e.g. 2016 if born in 1998" in rule  # default demo profile
+    assert "if both are earlier, your first eligible year is 2009" in rule
+
+
+def test_profile_names_are_short_with_details_below(app):
+    labels = app.sidebar.selectbox(key="profile").options  # AppTest reports the displayed labels
+    assert all(len(label) <= 40 and "turned" not in label for label in labels)
+    use_profile(app, "demo_early_career")
+    details = " ".join(c.value for c in app.sidebar.caption)
+    assert "Born 1998 · 18 in 2016" in details and "Started investing: Sep 2019" in details
+
+
+def test_intro_is_one_sentence_without_comparison_note(app):
+    intro = " ".join(m.value for m in app.markdown)
+    assert "What would your Canadian TFSA be worth" in intro
+    assert "Compare two start dates" not in intro
+
+
+@pytest.mark.parametrize(
+    "mode", ["Baseline", "Baseline (late start)", "Baseline comparison", "Custom history (beta)", "Future projection (beta)"]
+)
+def test_every_mode_shows_sidebar_and_withdrawal_notes(app, mode):
+    app.selectbox(key="mode").select(mode).run()
+    notes = next(c.value for c in app.main.caption if "Assumes no withdrawals" in c.value)
+    assert notes.startswith("Open the sidebar to set your profile or pick a demo profile.")
 
 
 def test_comparison_shows_both_models(app):
@@ -196,7 +222,7 @@ LIVE_MODES = [
 ]
 
 
-WIP = ["(WIP) Probabilistic projection", "(WIP) Portfolio"]
+WIP = ["(WIP) Probabilistic projection", "(WIP) Portfolio", "(WIP) Withdrawals"]
 
 
 def test_mode_dropdown_lists_wip_modes_last(app):
@@ -216,14 +242,14 @@ def test_wip_modes_cannot_be_opened(app, wip):
 def test_wip_greying_css_targets_only_the_mode_dropdown(app):
     css = next(h.proto.body for h in app.get("html") if "stSelectboxVirtualDropdown" in h.proto.body)
     assert '.st-key-mode input[aria-expanded="true"]' in css
-    assert 'li[id$="val-5"]' in css and 'li[id$="val-6"]' in css  # the two WIP options, listed last
+    assert all(f'li[id$="val-{i}"]' in css for i in (5, 6, 7))  # the WIP options, listed last
     assert "pointer-events: none" in css
 
 
 def test_beta_modes_say_beta(app):
     for mode in ["Custom history (beta)", "Future projection (beta)"]:
         at = run_mode(app, mode)
-        assert any(c.value.startswith("Beta:") for c in at.caption)
+        assert any("Beta: this mode works" in c.value for c in at.caption)
 
 
 def test_charts_are_touch_friendly(app):

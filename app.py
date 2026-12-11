@@ -81,7 +81,7 @@ FUTURE_PROJECTION = "Future projection (beta)"
 MAIN_MODES = [BASELINE, LATE_START, COMPARISON, CUSTOM_HISTORY, FUTURE_PROJECTION]
 # Work in progress: listed at the end of the mode dropdown, greyed out and not selectable.
 # When one is ready it moves to MAIN_MODES as "(beta)".
-WIP_MODES = ["(WIP) Probabilistic projection", "(WIP) Portfolio"]
+WIP_MODES = ["(WIP) Probabilistic projection", "(WIP) Portfolio", "(WIP) Withdrawals"]
 MODE_OPTIONS = MAIN_MODES + WIP_MODES
 MODE_HELP = "Greyed-out (WIP) modes are still in development and can't be opened yet."
 
@@ -291,10 +291,33 @@ def comparison_model_inputs(name: str, end_year: int) -> tuple[int, int, int]:
     return eligible, start_year, start_month
 
 
-FIRST_YEAR_HELP = (
-    "First eligible year: the later of the year you turned 18 and the year you became a "
-    "Canadian resident (no earlier than 2009)."
-)
+def first_year_rule(birth_year: int) -> str:
+    """How the first eligible year is set, one point per line (Markdown)."""
+    return (
+        "**First eligible year** is whichever is later:\n"
+        f"1. the year you turned 18 (e.g. {birth_year + 18} if born in {birth_year}, any month)\n"
+        "2. the year you became a Canadian resident\n\n"
+        f"The TFSA started in {FIRST_TFSA_YEAR}, so if both are earlier, your first eligible year is {FIRST_TFSA_YEAR}."
+    )
+
+
+FIRST_YEAR_HELP = first_year_rule(1998)
+MODE_NOTES = "Open the sidebar to set your profile or pick a demo profile.  \nAssumes no withdrawals."
+
+
+def mode_header(title: str, beta: bool = False) -> None:
+    """Mode title, then the shared small grey notes (and the beta note where it applies)."""
+    st.subheader(title)
+    st.caption(MODE_NOTES + (f"  \n{BETA_NOTE}" if beta else ""))
+
+
+def profile_details(profile) -> str:
+    late_year, late_month = profile.default_late_start()
+    return (
+        f"Born {profile.birth_year} · 18 in {profile.birth_year + 18}  \n"
+        f"First eligible year: {profile.first_eligible_year}  \n"
+        f"Started investing: {MONTH_NAMES[late_month - 1]} {late_year}"
+    )
 
 profiles = available_profiles()
 profile_labels = {
@@ -303,19 +326,15 @@ profile_labels = {
 
 st.title("TFSA Planner")
 st.write(
-    "What would your Canadian TFSA be worth if you had invested your full contribution room in one ticker "
-    "every year? Compare two start dates side by side to see what waiting costs."
+    "What would your Canadian TFSA be worth if you had invested your full contribution room in one ticker every year?"
 )
-st.caption("For illustration only. Not financial advice.")
-st.caption(
-    "All amounts are in Canadian dollars (CAD). This version assumes no withdrawals. "
-    "Profile and mode are in the sidebar (tap » at the top left on a phone)."
-)
+st.caption("All amounts are in Canadian dollars (CAD). For illustration only. Not financial advice.")
 
 with st.sidebar:
     st.header("Profile")
     profile_key = st.selectbox("Profile", list(profile_labels), format_func=profile_labels.get, key="profile")
     profile = next(item for item in profiles if item.key == profile_key)
+    st.caption(profile_details(profile))
     birth_year_input = st.number_input("Birth year", min_value=1900, max_value=2100, value=profile.birth_year, step=1)
     default_first_year = (
         profile.first_eligible_year
@@ -328,9 +347,11 @@ with st.sidebar:
         max_value=2100,
         value=default_first_year,
         step=1,
-        help=FIRST_YEAR_HELP,
     )
-    st.caption(FIRST_YEAR_HELP + " The default assumes you were a resident by 18; change it if you arrived later.")
+    st.caption(
+        first_year_rule(int(birth_year_input))
+        + " The default assumes you were a resident by 18; change it if you arrived later."
+    )
     st.caption(
         f"Room uses official CRA limits through {LAST_CONFIRMED_ROOM_YEAR}; "
         f"later years assume C${FUTURE_ROOM_ASSUMPTION:,.0f}/year."
@@ -344,12 +365,12 @@ with st.sidebar:
 st.html(wip_option_css())
 if "_wip_picked" in st.session_state:
     picked = st.session_state.pop("_wip_picked").removeprefix("(WIP) ")
-    st.toast(f"{picked} is still in development and coming soon.")
+    st.toast(f"“{picked}” is still in development and coming soon.")
 
 
 
 if mode == BASELINE:
-    st.subheader("Baseline: invest from your first eligible year")
+    mode_header("Baseline: invest from your first eligible year")
     ticker, end_year = ticker_and_end_year("baseline")
     st.write(
         f"Starts in your first eligible year ({eligible}) and invests each year's full TFSA room on the "
@@ -364,7 +385,7 @@ if mode == BASELINE:
             st.error(str(error))
 
 elif mode == LATE_START:
-    st.subheader("Baseline (late start): eligible earlier, started investing later")
+    mode_header("Baseline (late start): eligible earlier, started investing later")
     ticker, end_year = ticker_and_end_year("late")
     start_year, start_month = late_start_inputs(eligible, end_year)
     if st.button("Run late-start simulation", type="primary"):
@@ -384,7 +405,7 @@ elif mode == LATE_START:
             st.error(str(error))
 
 elif mode == COMPARISON:
-    st.subheader("Baseline comparison")
+    mode_header("Baseline comparison")
     st.write(
         "Two Baseline runs on the same ticker, each with its own first eligible year and start date. By default "
         f"**Model A** invests on time from January {eligible} and **Model B** uses your late start, so the gap "
@@ -477,8 +498,7 @@ elif mode == COMPARISON:
             st.error(str(error))
 
 elif mode == CUSTOM_HISTORY:
-    st.subheader("Custom history (beta)")
-    st.caption(BETA_NOTE)
+    mode_header("Custom history (beta)", beta=True)
     c1, c2, c3 = st.columns(3)
     with c1:
         start_year = st.number_input(
@@ -539,8 +559,7 @@ elif mode == CUSTOM_HISTORY:
             st.error(str(error))
 
 elif mode == FUTURE_PROJECTION:
-    st.subheader("Future projection (beta)")
-    st.caption(BETA_NOTE)
+    mode_header("Future projection (beta)", beta=True)
     c1, c2, c3 = st.columns(3)
     with c1:
         current_balance = st.number_input("Current balance (CAD)", min_value=0.0, value=100000.0, step=1000.0)

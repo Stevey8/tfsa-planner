@@ -7,8 +7,9 @@ A Streamlit app for planning a Canadian **TFSA** (Tax-Free Savings Account).
 **Why:** Most Canadians don't know how much TFSA room they've built up, or what waiting a few years
 really costs. Pick a profile and a ticker, then click Run.
 
-Profile and mode are in the sidebar (on a phone, tap **»** at the top left). The layout works on
-phones and laptops.
+Profile and mode are in the sidebar (on a phone, tap **»** at the top left). Each profile's details
+(birth year, the year it turns 18, first eligible year, investing start) show under the profile
+picker. The layout works on phones and laptops.
 
 **For illustration only. Not financial advice.**
 
@@ -46,10 +47,11 @@ Beta modes work, but their inputs and results may still change.
 
 ### Coming next
 
-Two modes are in development and can't be used yet: **Probabilistic projection** (a range of likely
-outcomes instead of a single fixed-return path) and **Portfolio** (more than one ticker in the same
-TFSA). They appear at the bottom of the **Mode** dropdown marked **(WIP)**, greyed out and not
-selectable, and will become beta modes once they work.
+Three features are in development and can't be used yet: **Probabilistic projection** (a range of
+likely outcomes instead of a single fixed-return path), **Portfolio** (more than one ticker in the
+same TFSA) and **Withdrawals** (taking money out, and the room it gives back the next year). They
+appear at the bottom of the **Mode** dropdown marked **(WIP)**, greyed out and not selectable, and
+will become beta modes once they work.
 
 ## Assumptions
 
