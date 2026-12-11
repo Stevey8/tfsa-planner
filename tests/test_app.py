@@ -13,6 +13,11 @@ def app():
     at = AppTest.from_file(APP_PATH, default_timeout=60)
     at.run()
     assert not at.exception
+    # A local data/person.json (gitignored) is listed first; start every test from the same demo profile
+    # so results match on a developer machine and in CI.
+    if at.selectbox(key="profile").value != "demo_early_career":
+        at.selectbox(key="profile").select("demo_early_career").run()
+        assert not at.exception
     return at
 
 
@@ -320,7 +325,7 @@ def test_bundled_tickers_listed_in_order(app):
 
 
 def test_late_start_has_no_shared_note_and_baseline_points_to_sidebar(app):
-    assert any("open the sidebar and pick the Baseline (late start) mode" in m.value for m in app.markdown)
+    assert any(c.value == "For a later start, open the sidebar and pick the Baseline (late start) mode." for c in app.caption)
     app.selectbox(key="mode").select("Baseline (late start)").run()
     assert not any("Shared with Model B" in c.value for c in app.caption)
 
@@ -341,3 +346,22 @@ def test_comparison_notes_are_not_repeated(app):
     assert len(captions) == len(set(captions)) == 1
     assert len([i for i in at.info if "year-to-date" in i.value]) == 1
     assert sorted(w.value.split()[0] for w in at.warning) == ["QQQ", "SPY"]  # one currency note per ticker
+
+
+def test_first_contribution_note_is_three_lines(app):
+    use_profile(app, "demo_early_career")
+    app.selectbox(key="mode").select("Baseline (late start)").run()
+    note = next(c.value for c in app.caption if c.value.startswith("First contribution:"))
+    lines = note.split("  \n")
+    assert lines == [
+        "First contribution: C\\$22,500.00 (all unused room from 2016 through 2019)",
+        "Invested in full on the first trading day of Sep 2019.",
+        "Every later year: that year's full room is invested on the first trading day of the year.",
+    ]
+
+
+def test_comparison_intro_is_one_sentence(app):
+    app.selectbox(key="mode").select("Baseline comparison").run()
+    assert "Two Baseline runs side by side for easier comparison." in [m.value for m in app.markdown]
+    note_a = next(c.value for c in app.caption if c.value.startswith("First contribution:"))
+    assert "(the room for 2016)" in note_a  # Model A starts in its eligible year

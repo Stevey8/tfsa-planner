@@ -302,11 +302,12 @@ def persisted_month(label: str, key: str, shadow: str) -> int:
 
 def first_contribution_caption(eligible: int, start_year: int, start_month: int) -> None:
     catch_up = opening_catch_up_amount(eligible, start_year)
+    room = f"the room for {eligible}" if start_year == eligible else f"all unused room from {eligible} through {start_year}"
     st.caption(
         md_text(
-            f"First contribution: {fmt_money(catch_up)}, all unused room from {eligible} through {start_year}, "
-            f"invested on the first trading day of {MONTH_NAMES[start_month - 1]} {start_year}. "
-            "Every later year adds that year's room in January."
+            f"First contribution: {fmt_money(catch_up)} ({room})  \n"
+            f"Invested in full on the first trading day of {MONTH_NAMES[start_month - 1]} {start_year}.  \n"
+            "Every later year: that year's full room is invested on the first trading day of the year."
         )
     )
 
@@ -429,8 +430,9 @@ if mode == BASELINE:
     ticker, end_year = ticker_and_end_year()
     st.write(
         f"Starts in your first eligible year ({eligible}) and invests each year's full TFSA room on the "
-        "first trading day of January. For a later start, open the sidebar and pick the Baseline (late start) mode."
+        "first trading day of January."
     )
+    st.caption("For a later start, open the sidebar and pick the Baseline (late start) mode.")
     if st.button("Run baseline simulation", type="primary"):
         try:
             history = get_price_history(ticker, eligible, end_year)
@@ -461,12 +463,7 @@ elif mode == LATE_START:
 
 elif mode == COMPARISON:
     mode_header("Baseline comparison")
-    st.write(
-        "Two Baseline runs side by side, each with its own ticker, first eligible year, start date and end year. "
-        f"By default **Model A** invests on time from January {eligible} and **Model B** uses your late start, so "
-        "the gap is the cost of time out of the market. A model that starts after its eligible year puts all the "
-        "skipped room in at once."
-    )
+    st.write("Two Baseline runs side by side for easier comparison.")
     bundled_tickers_caption()
     eligible_help = first_year_rule(int(birth_year_input))
     col_a, col_b = st.columns(2)
