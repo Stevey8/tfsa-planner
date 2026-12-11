@@ -79,12 +79,42 @@ COMPARISON = "Baseline comparison"
 CUSTOM_HISTORY = "Custom history (beta)"
 FUTURE_PROJECTION = "Future projection (beta)"
 MAIN_MODES = [BASELINE, LATE_START, COMPARISON, CUSTOM_HISTORY, FUTURE_PROJECTION]
-# Work in progress: not in the app yet, only mentioned in a low-key note at the bottom of the sidebar.
-# When one is ready it joins MAIN_MODES as "(beta)".
-ROADMAP = [
-    ("Probabilistic projection", "a range of likely outcomes instead of a single fixed-return path."),
-    ("Portfolio", "more than one ticker in the same TFSA."),
-]
+# Work in progress: listed at the end of the mode dropdown, greyed out and not selectable.
+# When one is ready it moves to MAIN_MODES as "(beta)".
+WIP_MODES = ["(WIP) Probabilistic projection", "(WIP) Portfolio"]
+MODE_OPTIONS = MAIN_MODES + WIP_MODES
+MODE_HELP = "Greyed-out (WIP) modes are still in development and can't be opened yet."
+
+
+def block_wip_modes() -> None:
+    """Keep the previous mode if a WIP option gets picked (e.g. by typing to search or with the keyboard)."""
+    picked = st.session_state["mode"]
+    if picked in WIP_MODES:
+        st.session_state["_wip_picked"] = picked
+        st.session_state["mode"] = st.session_state.get("_last_mode", BASELINE)
+    else:
+        st.session_state["_last_mode"] = picked
+
+
+def wip_option_css() -> str:
+    """Grey out the WIP options while the Mode dropdown is open.
+
+    Streamlit can't disable single options, so this targets the open dropdown's option elements by
+    position (their ids end in val-<index>). It applies only to the full, unfiltered list: when the
+    user types to search, positions change, and block_wip_modes() is the safeguard.
+    """
+    last = len(MODE_OPTIONS) - 1
+    wip = ", ".join(f'li[id$="val-{MODE_OPTIONS.index(mode)}"]' for mode in WIP_MODES)
+    return f"""
+    <style>
+    body:has(.st-key-mode input[aria-expanded="true"])
+      [data-testid="stSelectboxVirtualDropdown"]:has(li[id$="val-{last}"]) :is({wip}) {{
+        opacity: 0.45;
+        pointer-events: none;
+        cursor: default;
+    }}
+    </style>
+    """
 BETA_NOTE = "Beta: this mode works, but its inputs and results may still change."
 
 OVERRIDES_HELP = (
@@ -279,7 +309,7 @@ st.write(
 st.caption("For illustration only. Not financial advice.")
 st.caption(
     "All amounts are in Canadian dollars (CAD). This version assumes no withdrawals. "
-    "Profile and birth year are in the sidebar (tap » at the top left on a phone)."
+    "Profile and mode are in the sidebar (tap » at the top left on a phone)."
 )
 
 with st.sidebar:
@@ -309,26 +339,13 @@ with st.sidebar:
     reset_late_start_on_profile_change(profile)
     reset_comparison_on_eligibility_change(profile, eligible)
 
-    # Low-key roadmap note, pinned to the bottom of the sidebar in grey.
-    with st.container(key="wip_note"):
-        with st.expander(":gray[Work in progress]"):
-            st.caption("\n".join(f"- **{name}:** {summary}" for name, summary in ROADMAP))
+    mode = st.selectbox("Mode", MODE_OPTIONS, key="mode", help=MODE_HELP, on_change=block_wip_modes)
 
-st.html(
-    """
-    <style>
-    /* Let the sidebar's content fill its height so the note can sit at the bottom. */
-    [data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"] > .st-key-wip_note) {
-        min-height: calc(100dvh - 9rem);
-    }
-    [data-testid="stLayoutWrapper"]:has(> .st-key-wip_note) { margin-top: auto; }
-    .st-key-wip_note details { border-color: transparent; }
-    .st-key-wip_note summary { font-size: 0.8rem; opacity: 0.75; }
-    </style>
-    """
-)
+st.html(wip_option_css())
+if "_wip_picked" in st.session_state:
+    picked = st.session_state.pop("_wip_picked").removeprefix("(WIP) ")
+    st.toast(f"{picked} is still in development and coming soon.")
 
-mode = st.radio("Mode", MAIN_MODES, horizontal=True, key="mode")
 
 
 if mode == BASELINE:

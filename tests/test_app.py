@@ -23,7 +23,7 @@ def use_profile(at: AppTest, key: str) -> AppTest:
 
 
 def run_mode(at: AppTest, mode: str) -> AppTest:
-    at.radio(key="mode").set_value(mode).run()
+    at.selectbox(key="mode").select(mode).run()
     assert not at.exception
     if at.button:
         at.button[0].click().run()
@@ -66,7 +66,7 @@ def test_comparison_shows_both_models(app):
 
 def test_comparison_defaults_on_time_vs_late_start(app):
     use_profile(app, "demo_early_career")
-    app.radio(key="mode").set_value("Baseline comparison").run()
+    app.selectbox(key="mode").select("Baseline comparison").run()
     eligible = app.sidebar.number_input[1].value
     assert app.number_input(key="cmp_a_eligible").value == eligible
     assert app.number_input(key="cmp_a_year").value == eligible
@@ -98,8 +98,8 @@ def test_comparison_models_take_their_own_eligible_years(app):
 def test_comparison_inputs_survive_tab_switch(app):
     at = run_mode(app, "Baseline comparison")
     at.number_input(key="cmp_a_eligible").set_value(2011).run()
-    at.radio(key="mode").set_value("Baseline").run()
-    at.radio(key="mode").set_value("Baseline comparison").run()
+    at.selectbox(key="mode").select("Baseline").run()
+    at.selectbox(key="mode").select("Baseline comparison").run()
     assert at.number_input(key="cmp_a_eligible").value == 2011
 
 
@@ -150,7 +150,7 @@ def test_other_modes_run(app, mode):
 
 def test_profile_late_start_defaults(app):
     use_profile(app, "demo_early_career")
-    app.radio(key="mode").set_value("Baseline (late start)").run()
+    app.selectbox(key="mode").select("Baseline (late start)").run()
     assert app.number_input(key="late_start_year").value == 2019
     assert app.selectbox(key="late_start_month").value == 9
 
@@ -161,26 +161,26 @@ def test_profile_late_start_defaults(app):
 
 def test_late_start_carries_over_to_compare_tab(app):
     use_profile(app, "demo_early_career")
-    app.radio(key="mode").set_value("Baseline (late start)").run()
+    app.selectbox(key="mode").select("Baseline (late start)").run()
     app.number_input(key="late_start_year").set_value(2021).run()
     app.selectbox(key="late_start_month").select(5).run()
     # Visit an unrelated tab in between: the value must survive.
-    app.radio(key="mode").set_value("Future projection (beta)").run()
-    app.radio(key="mode").set_value("Baseline comparison").run()
+    app.selectbox(key="mode").select("Future projection (beta)").run()
+    app.selectbox(key="mode").select("Baseline comparison").run()
     assert not app.exception
     assert app.number_input(key="late_start_year").value == 2021
     assert app.selectbox(key="late_start_month").value == 5
 
     # And back the other way.
     app.number_input(key="late_start_year").set_value(2022).run()
-    app.radio(key="mode").set_value("Baseline (late start)").run()
+    app.selectbox(key="mode").select("Baseline (late start)").run()
     assert app.number_input(key="late_start_year").value == 2022
     assert app.selectbox(key="late_start_month").value == 5
 
 
 def test_switching_profile_resets_late_start(app):
     use_profile(app, "demo_early_career")
-    app.radio(key="mode").set_value("Baseline (late start)").run()
+    app.selectbox(key="mode").select("Baseline (late start)").run()
     app.number_input(key="late_start_year").set_value(2022).run()
     use_profile(app, "demo_since_2009")
     assert app.number_input(key="late_start_year").value == 2014
@@ -196,16 +196,28 @@ LIVE_MODES = [
 ]
 
 
-def test_mode_picker_has_only_live_and_beta_modes(app):
-    assert app.radio(key="mode").options == LIVE_MODES
-    assert not app.toggle  # no switch for unfinished modes
+WIP = ["(WIP) Probabilistic projection", "(WIP) Portfolio"]
 
 
-def test_work_in_progress_is_only_mentioned(app):
-    note = app.sidebar.expander[-1]
-    assert "Work in progress" in note.label
-    text = " ".join(c.value for c in note.caption)
-    assert "Probabilistic projection" in text and "Portfolio" in text
+def test_mode_dropdown_lists_wip_modes_last(app):
+    assert app.selectbox(key="mode").options == LIVE_MODES + WIP
+    assert app.sidebar.selectbox(key="mode").value == "Baseline"
+
+
+@pytest.mark.parametrize("wip", WIP)
+def test_wip_modes_cannot_be_opened(app, wip):
+    app.selectbox(key="mode").select("Baseline comparison").run()
+    app.selectbox(key="mode").select(wip).run()
+    assert not app.exception
+    assert app.selectbox(key="mode").value == "Baseline comparison"
+    assert any("coming soon" in t.value for t in app.toast)
+
+
+def test_wip_greying_css_targets_only_the_mode_dropdown(app):
+    css = next(h.proto.body for h in app.get("html") if "stSelectboxVirtualDropdown" in h.proto.body)
+    assert '.st-key-mode input[aria-expanded="true"]' in css
+    assert 'li[id$="val-5"]' in css and 'li[id$="val-6"]' in css  # the two WIP options, listed last
+    assert "pointer-events: none" in css
 
 
 def test_beta_modes_say_beta(app):
