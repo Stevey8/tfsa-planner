@@ -144,6 +144,19 @@ def test_end_month_defaults_to_last_complete_month_and_pairs_stay_on_one_line(ap
     assert "flex-wrap: nowrap" in css
 
 
+def test_end_past_the_latest_price_says_where_results_stop(app):
+    # Dec 2026 is picked while the bundled prices stop at Nov 30, 2026.
+    app.selectbox(key="end_month").select(12).run()
+    at = run_mode(app, "Baseline")
+    assert not at.error, [e.value for e in at.error]
+    assert at.metric[0].label == "Final balance (YTD)"
+    assert any(
+        i.value.startswith("Dec 2026 prices aren't all in yet, so the results stop at the latest price (Nov 30, 2026).")
+        for i in at.info
+    )
+    assert app.number_input(key="end_year").proto.max == 2026  # no end years past the current one
+
+
 def test_baseline_ending_in_december_is_a_full_final_year(app):
     app.number_input(key="end_year").set_value(2024).run()
     app.selectbox(key="end_month").select(12).run()

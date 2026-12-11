@@ -195,6 +195,9 @@ def simulate_baseline_investment(
       `eligible_year`, or eligible_year == start_year, that is just the start year's room.
     - Every later year: that year's room on the first trading day of January.
     - The final year (`end_year`) is valued at the end of `end_month` (December = a full year).
+    - If that end is past the price data (e.g. Dec 2026 before December's prices are in), the run
+      stops at the latest price instead. `frame.attrs["requested_end"]` keeps the end that was asked
+      for (an ISO date string), so the caller can say so.
 
     Only the ticker's price return is used: contributions and balances are CAD. A row that
     covers less than a full calendar year (a mid-year start, or data that stops before Dec 31)
@@ -213,6 +216,12 @@ def simulate_baseline_investment(
     history = price_history or get_price_history(ticker, start_year, end_year)
     prices = history.prices
     through = history.data_through
+    requested_end = month_end(end_year, end_month)
+    if through is not None and through < requested_end:
+        # The chosen end is past the latest price: stop there (the final year becomes year-to-date).
+        if start_year > through.year:
+            raise ValueError(f"No price data for {ticker} in {start_year} yet (latest price: {through.date()}).")
+        end_year, end_month = through.year, 12
     shares = 0.0
     rows: list[dict[str, Any]] = []
     cumulative_contributions = 0.0
@@ -264,7 +273,9 @@ def simulate_baseline_investment(
                 "period": period_label(first_month, partial_end, fraction * 12, ytd=is_ytd),
             }
         )
-    return pd.DataFrame(rows)
+    frame = pd.DataFrame(rows)
+    frame.attrs["requested_end"] = requested_end.date().isoformat()  # a string, so Streamlit can serialize it
+    return frame
 
 
 def annualized_returns(frame: pd.DataFrame) -> dict[str, Any]:

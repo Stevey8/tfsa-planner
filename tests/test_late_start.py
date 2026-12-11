@@ -159,3 +159,19 @@ def test_ending_at_the_bundled_cutoff_month_is_year_to_date():
     frame = simulate_baseline_investment("SPY", 2025, 2026, end_month=11)
     last = frame.iloc[-1]
     assert bool(last["is_ytd"]) and last["period"] == "YTD to 2026-11-30 (11 of 12 months)"
+
+
+def test_an_end_past_the_latest_price_stops_at_the_latest_price():
+    # Bundled data ends Nov 30, 2026: Dec 2026 (or a later year) can't be priced yet.
+    from tfsa_planner.market_data import get_price_history
+
+    spy = get_price_history("SPY", 2025, 2026)
+    for end_year, end_month in [(2026, 12), (2027, 3)]:
+        frame = simulate_baseline_investment("SPY", 2025, end_year, end_month=end_month, price_history=spy)
+        last = frame.iloc[-1]
+        assert int(last["year"]) == 2026 and str(last["valued_through"]) == "2026-11-30"
+        assert bool(last["is_ytd"])
+        expected = pd.Timestamp(year=end_year, month=end_month, day=1) + pd.offsets.MonthEnd(0)
+        assert frame.attrs["requested_end"] == expected.date().isoformat()
+    with pytest.raises(ValueError, match="No price data for SPY in 2027 yet"):
+        simulate_baseline_investment("SPY", 2027, 2027, price_history=spy)

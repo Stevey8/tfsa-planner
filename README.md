@@ -74,6 +74,8 @@ will become beta modes once they work.
   trading day of the next month.
 - **Current year:** when price data stops before Dec 31 (bundled files stop at the last complete
   month), the final year is marked **year-to-date** (e.g. 11 of 12 months through Nov 30).
+  An end past the latest price (e.g. Dec 2026 before December's prices are in) stops at the latest
+  price, with a note saying so. End years can't go past the current year.
 - **Ticker currency:** Baseline applies a ticker's percentage return to CAD contributions. Prices
   for US tickers (SPY, QQQ, NVDA) are shown in USD and labelled as such; exchange-rate changes are
   not modelled.

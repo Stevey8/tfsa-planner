@@ -83,6 +83,10 @@ def default_end() -> tuple[int, int]:
     return last.year, last.month
 
 
+# Price data can't go past today; planning ahead is Future projection's job.
+CURRENT_YEAR = pd.Timestamp.today().year
+
+
 def partial_suffix(frame: pd.DataFrame) -> str:
     """Label suffix for a final year that stops early: " (YTD)" at the data cutoff, else " (to Jun 2024)"."""
     last = frame.iloc[-1]
@@ -160,9 +164,18 @@ def data_notes(history, ticker: str, frame: pd.DataFrame, shown: set[str] | None
     # "(11 of 12 months)" from a partial final year's period label; a full year has none.
     months = latest["period"].split("(")[-1].rstrip(")")
     if bool(latest["is_ytd"]):
+        through = pd.Timestamp(latest["valued_through"])
+        requested = pd.Timestamp(frame.attrs["requested_end"]) if "requested_end" in frame.attrs else None
+        cut_short = ""
+        if requested is not None and through < requested:
+            # e.g. Dec 2026 picked on Dec 10, 2026: December's prices aren't (all) in yet.
+            cut_short = (
+                f"{MONTH_NAMES[requested.month - 1]} {requested.year} prices aren't all in yet, so the results "
+                f"stop at the latest price ({MONTH_NAMES[through.month - 1]} {through.day}, {through.year}). "
+            )
         once(
             st.info,
-            f"{int(latest['year'])} is year-to-date ({months}), "
+            f"{cut_short}{int(latest['year'])} is year-to-date ({months}), "
             "not a full year. Its return covers only that period and is not annualized.",
         )
     elif partial_suffix(frame):
@@ -344,7 +357,7 @@ def start_inputs(row: str, year_key: str, month_key: str, shadow: str, min_year:
     """Start year | start month on one line; `shadow` is the prefix of the _year/_month session keys."""
     c1, c2 = pair(row)
     with c1:
-        year = persisted_year("Start year", year_key, f"{shadow}_year", min_year, 2100)
+        year = persisted_year("Start year", year_key, f"{shadow}_year", min_year, max(min_year, CURRENT_YEAR))
     with c2:
         month = persisted_month("Start month", month_key, f"{shadow}_month")
     return year, month
@@ -358,7 +371,8 @@ def end_inputs(
     c1, c2 = pair(row)
     with c1:
         year = persisted_year(
-            "End year", year_key, f"{shadow}_year", start_year, 2100, fallback=fallback and f"{fallback}_year"
+            "End year", year_key, f"{shadow}_year", start_year, max(start_year, CURRENT_YEAR),
+            fallback=fallback and f"{fallback}_year",
         )
     with c2:
         month = persisted_month(
