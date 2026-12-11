@@ -164,8 +164,10 @@ Yahoo Finance. GitHub Actions runs them on every push and pull request (`.github
 ## Project layout
 
 ```
-app.py                      Streamlit UI
-tfsa_planner/core.py        TFSA room rules, schedules, simulations, solvers
+app.py                      Streamlit entry point: page layout, sidebar, mode dispatch
+ui/                         Streamlit interface: one module per mode group, plus shared
+                            inputs (remembered across modes), results, sidebar, formatting
+tfsa_planner/core.py        TFSA room rules, schedules, simulations, solvers (no Streamlit)
 tfsa_planner/market_data.py Bundled CSV snapshots + live yfinance fallback
 tfsa_planner/profiles.py    Personal (local) and demo profiles
 data/prices/                Price snapshots + manifest.json

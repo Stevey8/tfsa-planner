@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -278,6 +279,34 @@ def simulate_baseline_investment(
     return frame
 
 
+def solve_rate(
+    value_at: Callable[[float], float],
+    target: float,
+    lower: float = -0.99,
+    upper: float = 10.0,
+    tolerance: float = 1e-6,
+    max_iter: int = 500,
+) -> float:
+    """The annual rate in [lower, upper] at which `value_at(rate)` equals `target`, by bisection.
+
+    `value_at` must rise with the rate (e.g. contributions grown at that rate). Stops once the value
+    is within `tolerance` (in CAD) of the target. Raises ValueError if the target is out of range.
+    """
+    if not value_at(lower) <= target <= value_at(upper):
+        raise ValueError("Target balance is outside the solvable range for the selected parameters.")
+    low, high = lower, upper
+    for _ in range(max_iter):
+        mid = (low + high) / 2
+        mid_value = value_at(mid)
+        if abs(mid_value - target) <= tolerance:
+            return mid
+        if mid_value < target:
+            low = mid
+        else:
+            high = mid
+    return (low + high) / 2
+
+
 def annualized_returns(frame: pd.DataFrame) -> dict[str, Any]:
     """Average annual returns for a Baseline result, over its exact period.
 
@@ -308,21 +337,16 @@ def annualized_returns(frame: pd.DataFrame) -> dict[str, Any]:
     horizon = (end_date - start_date).days / 365.25
     final_value = float(last["year_end_value"])
 
-    def surplus(rate: float) -> float:
-        # Final value minus every contribution grown to the end at `rate`; falls as rate rises.
-        return final_value - sum(amount * (1 + rate) ** (horizon - t) for amount, t in flows)
+    def grown_contributions(rate: float) -> float:
+        # Every contribution grown to the end at `rate`; rises with the rate.
+        return sum(amount * (1 + rate) ** (horizon - t) for amount, t in flows)
 
     money_weighted = np.nan
     if flows and horizon > 0 and final_value > 0:
-        low, high = -0.99, 10.0
-        if surplus(low) >= 0 >= surplus(high):
-            for _ in range(200):
-                mid = (low + high) / 2
-                if surplus(mid) > 0:
-                    low = mid
-                else:
-                    high = mid
-            money_weighted = (low + high) / 2
+        try:
+            money_weighted = solve_rate(grown_contributions, final_value)
+        except ValueError:
+            pass  # no rate in range gives the final value: leave it n/a
 
     return {
         "time_weighted": time_weighted,
@@ -351,21 +375,7 @@ def solve_historical_annual_return(
             value += event.amount * ((1 + rate) ** years)
         return value
 
-    low_value = future_value(lower)
-    high_value = future_value(upper)
-    if not (low_value <= current_balance <= high_value):
-        raise ValueError("Target balance is outside the solvable range for the selected parameters.")
-    low, high = lower, upper
-    for _ in range(max_iter):
-        mid = (low + high) / 2
-        mid_value = future_value(mid)
-        if abs(mid_value - current_balance) <= tolerance:
-            return mid
-        if mid_value < current_balance:
-            low = mid
-        else:
-            high = mid
-    return (low + high) / 2
+    return solve_rate(future_value, current_balance, lower, upper, tolerance, max_iter)
 
 
 def project_balance(current_balance: float, annual_return: float, annual_contributions: list[float]) -> pd.DataFrame:
@@ -398,21 +408,7 @@ def solve_future_return_for_target(
             balance = (balance + float(contribution)) * (1 + rate)
         return balance
 
-    low_value = final_balance(lower)
-    high_value = final_balance(upper)
-    if not (low_value <= target_balance <= high_value):
-        raise ValueError("Target balance is outside the solvable range for the selected parameters.")
-    low, high = lower, upper
-    for _ in range(max_iter):
-        mid = (low + high) / 2
-        mid_value = final_balance(mid)
-        if abs(mid_value - target_balance) <= tolerance:
-            return mid
-        if mid_value < target_balance:
-            low = mid
-        else:
-            high = mid
-    return (low + high) / 2
+    return solve_rate(final_balance, target_balance, lower, upper, tolerance, max_iter)
 
 
 def contribution_schedule_frame(contributions: list[ContributionEvent]) -> pd.DataFrame:
