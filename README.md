@@ -37,7 +37,8 @@ The calculations are deterministic (fixed formulas, no randomness). There is no 
   year) and Model B uses the profile's late start, so the gap in final balance is the cost of time
   out of the market.
 - **TFSA room by year:** a reference table of the official CRA annual limits since 2009, with the
-  running total (C$116,500 by 2027).
+  running total (C$116,500 by 2027). It notes that later years aren't announced yet and are
+  estimated at the latest limit; the note moves forward a year whenever a new limit is added.
 - **Custom history (beta):** the free-form tab. From your actual contribution history (catch-up or
   manual first amount, room or manual yearly amounts, per-year overrides) and today's balance, solves
   for the single annual return you effectively earned. Use it for irregular histories that the

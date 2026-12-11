@@ -185,8 +185,24 @@ def test_room_reference_page(app):
     assert table.loc[2009, "annual limit (CAD)"] == "C$5,000"
     assert table.loc[2015, "annual limit (CAD)"] == "C$10,000"
     assert table.loc[2027, "cumulative since 2009 (CAD)"] == "C$116,500"
-    assert any("assumes C\\$7,500/year" in c.value for c in at.caption)
+    note = next(c.value for c in at.caption if c.value.startswith("Official CRA annual limits"))
+    assert "2009–2027" in note and "2028 onward: not announced yet." in note
+    assert "assumes C\\$7,500/year" in note and "rounded to the nearest \\$500" in note
     assert not at.button and not at.text_input  # reference only
+
+
+def test_room_page_note_rolls_forward_when_a_new_limit_is_added(app, monkeypatch):
+    # Next November CRA announces 2028; adding it to the table is the only edit needed.
+    import tfsa_planner.core as core
+
+    monkeypatch.setattr(core, "DEFAULT_TFSA_ROOM", {**core.DEFAULT_TFSA_ROOM, 2028: 8000})
+    monkeypatch.setattr(core, "LAST_CONFIRMED_ROOM_YEAR", 2028)
+    at = select_mode(app, "TFSA room by year")
+    note = next(c.value for c in at.caption if c.value.startswith("Official CRA annual limits"))
+    assert "2009–2028" in note and "2029 onward: not announced yet." in note and "2028 onward" not in note
+    assert at.dataframe[0].value.index.max() == 2028
+
+
 
 
 # --- Baseline ---

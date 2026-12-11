@@ -435,6 +435,18 @@ def mode_header(title: str, *notes: str) -> None:
         st.caption("  \n".join(notes))
 
 
+def room_page_note(last_confirmed: int, assumption: float) -> str:
+    """Notes for the room reference page. Built from the last year in the CRA table, so adding next
+    year's limit (each November) moves "2028 onward" to "2029 onward" with no text to edit."""
+    return md_text(
+        f"Official CRA annual limits, {FIRST_TFSA_YEAR}–{last_confirmed}. Unused room carries forward, so "
+        f"someone eligible since {FIRST_TFSA_YEAR} has the full total.  \n"
+        f"{last_confirmed + 1} onward: not announced yet. CRA sets each year's limit in November of the year "
+        "before (indexed to inflation, rounded to the nearest $500). Until then the planner assumes "
+        f"C${assumption:,.0f}/year, the latest limit, so results that reach {last_confirmed + 1} or later are estimates."
+    )
+
+
 def profile_details(profile) -> str:
     late_year, late_month = profile.default_late_start()
     return (
@@ -640,14 +652,7 @@ elif mode == COMPARISON:
 
 elif mode == ROOM_TABLE:
     st.subheader("TFSA room by year")
-    st.caption(
-        md_text(
-            f"Official CRA annual limits, {FIRST_TFSA_YEAR}–{LAST_CONFIRMED_ROOM_YEAR}. Room is cumulative: unused room "
-            "carries forward, so someone eligible since 2009 has the full total. From "
-            f"{LAST_CONFIRMED_ROOM_YEAR + 1} the planner assumes C${FUTURE_ROOM_ASSUMPTION:,.0f}/year until CRA "
-            "announces the real limit."
-        )
-    )
+    st.caption(room_page_note(LAST_CONFIRMED_ROOM_YEAR, FUTURE_ROOM_ASSUMPTION))
     room = pd.DataFrame(
         {"year": list(DEFAULT_TFSA_ROOM), "annual limit (CAD)": list(DEFAULT_TFSA_ROOM.values())}
     ).sort_values("year")
