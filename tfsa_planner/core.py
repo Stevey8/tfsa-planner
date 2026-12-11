@@ -284,31 +284,6 @@ def annualized_returns(frame: pd.DataFrame) -> dict[str, Any]:
     }
 
 
-def compare_on_time_vs_late_start(
-    ticker: str,
-    eligible_year: int,
-    late_start_year: int,
-    late_start_month: int,
-    end_year: int,
-    room_assumptions: dict[int, float] | None = None,
-    price_history: PriceHistory | None = None,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Run the on-time Baseline and a late start on the same price series.
-
-    Both end up contributing the same total (the late start's catch-up equals the room it
-    skipped), so any gap in final balance comes from time in the market.
-    """
-    history = price_history or get_price_history(ticker, eligible_year, end_year)
-    on_time = simulate_baseline_investment(
-        ticker, eligible_year, end_year, room_assumptions, history, eligible_year=eligible_year
-    )
-    late = simulate_baseline_investment(
-        ticker, late_start_year, end_year, room_assumptions, history,
-        eligible_year=eligible_year, start_month=late_start_month,
-    )
-    return on_time, late
-
-
 def solve_historical_annual_return(
     contributions: list[ContributionEvent],
     current_balance: float,

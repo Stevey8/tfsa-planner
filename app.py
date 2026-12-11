@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from tfsa_planner.core import (
+    DEFAULT_TFSA_ROOM,
     FIRST_TFSA_YEAR,
     FUTURE_ROOM_ASSUMPTION,
     LAST_CONFIRMED_ROOM_YEAR,
@@ -75,10 +76,11 @@ DEFAULT_END_YEAR = 2026
 BASELINE = "Baseline"
 LATE_START = "Baseline (late start)"
 COMPARISON = "Baseline comparison"
+ROOM_TABLE = "TFSA room by year"
 # Beta: working, but inputs and results may still change.
 CUSTOM_HISTORY = "Custom history (beta)"
 FUTURE_PROJECTION = "Future projection (beta)"
-MAIN_MODES = [BASELINE, LATE_START, COMPARISON, CUSTOM_HISTORY, FUTURE_PROJECTION]
+MAIN_MODES = [BASELINE, LATE_START, COMPARISON, ROOM_TABLE, CUSTOM_HISTORY, FUTURE_PROJECTION]
 # Work in progress: listed at the end of the mode dropdown, greyed out and not selectable.
 # When one is ready it moves to MAIN_MODES as "(beta)".
 WIP_MODES = ["(WIP) Probabilistic projection", "(WIP) Portfolio", "(WIP) Withdrawals"]
@@ -215,11 +217,11 @@ def md_text(text: str) -> str:
     return text.replace("$", "\\$")
 
 
-def bundled_tickers_caption() -> None:
+def bundled_tickers_help() -> str:
     bundled = static_tickers()
     ordered = [t for t in BUNDLED_ORDER if t in bundled] + sorted(t for t in bundled if t not in BUNDLED_ORDER)
     labels = [f"{t} (TSX)" if t.endswith(".TO") else t for t in ordered]
-    st.caption("Bundled offline data: " + ", ".join(labels) + ". Other tickers are fetched live from Yahoo Finance.")
+    return "Bundled offline data: " + ", ".join(labels) + ". Other tickers are fetched live from Yahoo Finance."
 
 
 def remember_ticker(key: str, shadow: str) -> None:
@@ -229,7 +231,11 @@ def remember_ticker(key: str, shadow: str) -> None:
 def persisted_ticker(key: str, shadow: str, fallback: str = "_ticker") -> str:
     """Ticker input that remembers the last value. With no value of its own yet, shows the shared ticker."""
     st.session_state[key] = st.session_state.get(shadow) or st.session_state[fallback]
-    return st.text_input("Ticker", key=key, on_change=remember_ticker, args=(key, shadow)).upper().strip()
+    return (
+        st.text_input("Ticker", key=key, help=bundled_tickers_help(), on_change=remember_ticker, args=(key, shadow))
+        .upper()
+        .strip()
+    )
 
 
 def ticker_and_end_year() -> tuple[str, int]:
@@ -239,7 +245,6 @@ def ticker_and_end_year() -> tuple[str, int]:
         ticker = persisted_ticker("ticker", "_ticker")
     with c2:
         end_year = persisted_year("End year", "end_year", "_end_year", FIRST_TFSA_YEAR, 2100)
-    bundled_tickers_caption()
     return ticker, end_year
 
 
@@ -464,7 +469,6 @@ elif mode == LATE_START:
 elif mode == COMPARISON:
     mode_header("Baseline comparison")
     st.write("Two Baseline runs side by side for easier comparison.")
-    bundled_tickers_caption()
     eligible_help = first_year_rule(int(birth_year_input))
     col_a, col_b = st.columns(2)
     with col_a:
@@ -556,6 +560,23 @@ elif mode == COMPARISON:
             st.dataframe(money_frame(merged, money_cols), width="stretch")
         except Exception as error:
             st.error(str(error))
+
+elif mode == ROOM_TABLE:
+    st.subheader("TFSA room by year")
+    st.caption(
+        md_text(
+            f"Official CRA annual limits, {FIRST_TFSA_YEAR}–{LAST_CONFIRMED_ROOM_YEAR}. Room is cumulative: unused room "
+            "carries forward, so someone eligible since 2009 has the full total. From "
+            f"{LAST_CONFIRMED_ROOM_YEAR + 1} the planner assumes C${FUTURE_ROOM_ASSUMPTION:,.0f}/year until CRA "
+            "announces the real limit."
+        )
+    )
+    room = pd.DataFrame(
+        {"year": list(DEFAULT_TFSA_ROOM), "annual limit (CAD)": list(DEFAULT_TFSA_ROOM.values())}
+    ).sort_values("year")
+    room["cumulative since 2009 (CAD)"] = room["annual limit (CAD)"].cumsum()
+    room = money_frame(room, ["annual limit (CAD)", "cumulative since 2009 (CAD)"], fmt_money_whole)
+    st.dataframe(room.set_index("year"), width="stretch", height=(len(room) + 1) * 35 + 3)
 
 elif mode == CUSTOM_HISTORY:
     mode_header("Custom history (beta)", beta=True)

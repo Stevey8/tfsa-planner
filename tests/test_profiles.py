@@ -39,12 +39,6 @@ def test_fallback_when_nothing_exists(tmp_path):
     assert len(profiles) == 1
 
 
-def test_committed_demo_profiles_are_valid():
-    profiles = available_profiles(personal_path=Path("/nonexistent"), demo_dir=DEMO_PROFILES_DIR)
-    assert len(profiles) >= 1
-    assert all(p.name.startswith("Demo") for p in profiles)
-
-
 def test_personal_profile_is_gitignored():
     try:
         result = subprocess.run(
@@ -75,10 +69,11 @@ def test_invalid_late_start_rejected(tmp_path, late):
         read_profile(write(tmp_path / "c.json", {"birth_year": 2001, "late_start": late}), "c")
 
 
-def test_committed_profiles_late_start_setup():
+def test_committed_demo_profiles():
     from tfsa_planner.profiles import read_profile
 
     demos = {p.key: p for p in available_profiles(personal_path=Path("/nonexistent"), demo_dir=DEMO_PROFILES_DIR)}
+    assert all(p.name.startswith("Demo: ") and not p.is_personal for p in demos.values())
     assert demos["demo_since_2009"].default_late_start() == (2014, 3)
     assert demos["demo_early_career"].default_late_start() == (2019, 9)
     # At least one profile has no late start: it begins in January of its first eligible year.

@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from tfsa_planner.core import compare_on_time_vs_late_start, simulate_baseline_investment
+from tfsa_planner.core import simulate_baseline_investment
 from tfsa_planner.market_data import PriceHistory
 
 
@@ -59,16 +59,25 @@ def test_invalid_month_rejected():
         simulate_baseline_investment("TEST", 2020, 2020, price_history=monthly_prices(range(2020, 2021)), start_month=13)
 
 
+def on_time_and_late(ticker, eligible, late_year, late_month, end_year, price_history=None):
+    """The default Baseline comparison: Model A on time, Model B starting late, same eligible year."""
+    on_time = simulate_baseline_investment(ticker, eligible, end_year, price_history=price_history, eligible_year=eligible)
+    late = simulate_baseline_investment(
+        ticker, late_year, end_year, price_history=price_history, eligible_year=eligible, start_month=late_month
+    )
+    return on_time, late
+
+
 def test_comparison_same_contributions_and_rising_market_favours_on_time():
     hist = monthly_prices(range(2019, 2026), price=lambda d: 100 * 1.1 ** (d.year - 2019 + (d.month - 1) / 12))
-    on_time, late = compare_on_time_vs_late_start("TEST", 2019, 2022, 1, 2025, price_history=hist)
+    on_time, late = on_time_and_late("TEST", 2019, 2022, 1, 2025, price_history=hist)
     assert on_time.iloc[-1]["cumulative_contributions"] == late.iloc[-1]["cumulative_contributions"]
     assert on_time.iloc[-1]["year_end_value"] > late.iloc[-1]["year_end_value"]
     assert late["year"].min() == 2022
 
 
 def test_comparison_on_bundled_spy_with_month_start():
-    on_time, late = compare_on_time_vs_late_start("SPY", 2019, 2021, 7, 2025)
+    on_time, late = on_time_and_late("SPY", 2019, 2021, 7, 2025)
     assert str(late.iloc[0]["buy_date"]).startswith("2021-07")
     assert on_time.iloc[-1]["cumulative_contributions"] == late.iloc[-1]["cumulative_contributions"]
 

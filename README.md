@@ -8,7 +8,7 @@ A Streamlit app for planning a Canadian **TFSA** (Tax-Free Savings Account).
 really costs. Pick a profile and a ticker, then click Run.
 
 Profile and mode are in the sidebar (on a phone, tap **»** at the top left). The ticker defaults to
-SPY, and the app remembers the last ticker, end year and late start you entered as you switch modes. Each profile's details
+SPY (the **?** next to it lists the bundled tickers), and the app remembers the last ticker, end year and late start you entered as you switch modes. Each profile's details
 (birth year, the year it turns 18, first eligible year, investing start) show under the profile
 picker. The layout works on phones and laptops.
 
@@ -35,6 +35,8 @@ The calculations are deterministic (fixed formulas, no randomness). There is no 
   By default both use the selected profile: Model A invests on time (January of the first eligible
   year) and Model B uses the profile's late start, so the gap in final balance is the cost of time
   out of the market.
+- **TFSA room by year:** a reference table of the official CRA annual limits since 2009, with the
+  running total (C$116,500 by 2027).
 - **Custom history (beta):** the free-form tab. From your actual contribution history (catch-up or
   manual first amount, room or manual yearly amounts, per-year overrides) and today's balance, solves
   for the single annual return you effectively earned. Use it for irregular histories that the
