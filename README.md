@@ -7,6 +7,9 @@ A Streamlit app for planning a Canadian **TFSA** (Tax-Free Savings Account).
 **Why:** Most Canadians don't know how much TFSA room they've built up, or what waiting a few years
 really costs. Pick a profile and a ticker, then click Run.
 
+Profile and mode are in the sidebar (on a phone, tap **»** at the top left). The layout works on
+phones and laptops.
+
 **For illustration only. Not financial advice.**
 
 > **Everything is in Canadian dollars (CAD).** Contribution room, contributions, balances and
@@ -26,9 +29,11 @@ The calculations are deterministic (fixed formulas, no randomness). There is no 
   month M. Every later year adds that year's room in January. A mid-year first year is flagged as a
   partial year (e.g. "From Jul, 6 of 12 months").
 - **Baseline comparison:** two Baseline models (A and B) on the same ticker, each with its own first
-  eligible year and start year/month. By default Model A invests on time from your first eligible
-  year and Model B uses your late start, so the gap in final balance is the cost of time out of the
-  market. Change either model's eligible year to compare, say, arriving in Canada in two different years.
+  eligible year and start year/month. By default both use the sidebar's first eligible year: Model A
+  invests on time (January of that year) and Model B uses your late start, so the gap in final
+  balance is the cost of time out of the market. Change either model's eligible year to compare,
+  say, arriving in Canada in two different years. The inputs persist while you switch modes and
+  reset when you change the profile or the sidebar's eligible year.
 - **Custom history (beta):** the free-form tab. From your actual contribution history (catch-up or
   manual first amount, room or manual yearly amounts, per-year overrides) and today's balance, solves
   for the single annual return you effectively earned. Use it for irregular histories that the
@@ -41,10 +46,10 @@ Beta modes work, but their inputs and results may still change.
 
 ### Coming next
 
-Two modes are in development and not in the app yet: **Probabilistic projection** (a range of likely
+Two modes are in development and can't be used yet: **Probabilistic projection** (a range of likely
 outcomes instead of a single fixed-return path) and **Portfolio** (more than one ticker in the same
-TFSA). They're listed at the bottom of the **Mode** dropdown, greyed out and not selectable, and
-will become beta modes once they work.
+TFSA). They appear at the bottom of the **Mode** dropdown marked **(WIP)**, greyed out and not
+selectable, and will become beta modes once they work.
 
 ## Assumptions
 
@@ -114,10 +119,10 @@ investing:
 { "name": "My TFSA profile", "birth_year": 1995, "late_start": { "year": 2017, "month": 5 } }
 ```
 
-`late_start` sets the starting value for the late-start tab and for Model B in Baseline comparison.
-Without it, the profile starts in January of its first eligible year. During a session, the late start
-you enter is shared by both, and switching profiles resets it to that profile's default. Balances you type into the app
-aren't saved.
+`late_start` sets the starting value for the late-start mode and for Model B in Baseline comparison.
+Without it, the profile starts in January of its first eligible year. During a session, the late
+start you enter is shared by both, and switching profiles resets it to that profile's default.
+Balances you type into the app aren't saved.
 
 ## License
 
@@ -140,8 +145,8 @@ pytest
 ```
 
 The tests cover the room rules, contribution schedules, solvers, the bundled price data and its
-month-end cutoff, profile privacy, and a headless run of every app mode (Streamlit `AppTest`). The tests never
-call Yahoo Finance. GitHub Actions runs them on every push and pull request
+month-end cutoff, profile privacy, and a headless run of every available app mode (Streamlit
+`AppTest`), including a check that the WIP modes can't be opened. The tests never call Yahoo Finance. GitHub Actions runs them on every push and pull request
 (`.github/workflows/ci.yml`).
 
 ## Project layout

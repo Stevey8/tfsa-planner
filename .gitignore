@@ -225,3 +225,5 @@ __marimo__/
 data/person.json
 # Internal working notes, not published
 TODO.md
+# Claude Code worktrees (local scratch copies of the repo)
+.claude/worktrees/
