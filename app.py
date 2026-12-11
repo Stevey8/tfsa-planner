@@ -79,21 +79,13 @@ COMPARISON = "Baseline comparison"
 CUSTOM_HISTORY = "Custom history (beta)"
 FUTURE_PROJECTION = "Future projection (beta)"
 MAIN_MODES = [BASELINE, LATE_START, COMPARISON, CUSTOM_HISTORY, FUTURE_PROJECTION]
-# Work in progress: hidden unless "Show work-in-progress modes" is on in the sidebar.
-PROBABILISTIC_PROJECTION = "(WIP) Probabilistic projection"
-PORTFOLIO = "(WIP) Portfolio"
-WIP_MODES = [PROBABILISTIC_PROJECTION, PORTFOLIO]
-SHOW_WIP_KEY = "show_wip"
+# Work in progress: not in the app yet, only mentioned in a low-key note at the bottom of the sidebar.
+# When one is ready it joins MAIN_MODES as "(beta)".
 ROADMAP = [
     ("Probabilistic projection", "a range of likely outcomes instead of a single fixed-return path."),
     ("Portfolio", "more than one ticker in the same TFSA."),
 ]
 BETA_NOTE = "Beta: this mode works, but its inputs and results may still change."
-
-
-def leave_wip_mode_when_hidden() -> None:
-    if not st.session_state[SHOW_WIP_KEY] and st.session_state.get("mode") in WIP_MODES:
-        st.session_state["mode"] = BASELINE
 
 OVERRIDES_HELP = (
     'A JSON object of {"year": amount in CAD}. Each entry replaces the contribution the modes above would '
@@ -317,21 +309,26 @@ with st.sidebar:
     reset_late_start_on_profile_change(profile)
     reset_comparison_on_eligibility_change(profile, eligible)
 
-    st.divider()
-    with st.expander("Work in progress"):
-        st.caption("Coming next:")
-        st.markdown("\n".join(f"- **{name}:** {summary}" for name, summary in ROADMAP))
-        st.toggle(
-            "Show work-in-progress modes",
-            # ?preview=1 in the URL opens the app with these on, for sharing.
-            value=st.query_params.get("preview") == "1",
-            key=SHOW_WIP_KEY,
-            on_change=leave_wip_mode_when_hidden,
-            help="Adds unfinished modes to the mode picker. They are placeholders and will change.",
-        )
+    # Low-key roadmap note, pinned to the bottom of the sidebar in grey.
+    with st.container(key="wip_note"):
+        with st.expander(":gray[Work in progress]"):
+            st.caption("\n".join(f"- **{name}:** {summary}" for name, summary in ROADMAP))
 
-mode_options = MAIN_MODES + (WIP_MODES if st.session_state[SHOW_WIP_KEY] else [])
-mode = st.radio("Mode", mode_options, horizontal=True, key="mode")
+st.html(
+    """
+    <style>
+    /* Let the sidebar's content fill its height so the note can sit at the bottom. */
+    [data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"] > .st-key-wip_note) {
+        min-height: calc(100dvh - 9rem);
+    }
+    [data-testid="stLayoutWrapper"]:has(> .st-key-wip_note) { margin-top: auto; }
+    .st-key-wip_note details { border-color: transparent; }
+    .st-key-wip_note summary { font-size: 0.8rem; opacity: 0.75; }
+    </style>
+    """
+)
+
+mode = st.radio("Mode", MAIN_MODES, horizontal=True, key="mode")
 
 
 if mode == BASELINE:
@@ -562,14 +559,5 @@ elif mode == FUTURE_PROJECTION:
                 st.warning(f"Could not solve target return: {error}")
         except Exception as error:
             st.error(str(error))
-
-elif mode == PROBABILISTIC_PROJECTION:
-    st.subheader("(WIP) Probabilistic projection")
-    st.info("This tab is being developed right now.")
-
-elif mode == PORTFOLIO:
-    st.subheader("(WIP) Portfolio")
-    st.info("This tab is reserved for future multi-asset portfolio logic.")
-    st.write("For now, the planner focuses on a single-ticker baseline and deterministic TFSA-level performance math.")
 
 # to run in terminal: `streamlit run app.py`

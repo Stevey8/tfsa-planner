@@ -41,10 +41,10 @@ Beta modes work, but their inputs and results may still change.
 
 ### Coming next
 
-Two modes are in development and hidden by default: **Probabilistic projection** (a range of likely
+Two modes are in development and not in the app yet: **Probabilistic projection** (a range of likely
 outcomes instead of a single fixed-return path) and **Portfolio** (more than one ticker in the same
-TFSA). To peek at them, open **Work in progress** at the bottom of the sidebar and turn on **Show
-work-in-progress modes**, or add `?preview=1` to the app URL.
+TFSA). They're listed under **Work in progress** at the bottom of the sidebar, and will join the mode
+picker as beta once they work.
 
 ## Assumptions
 

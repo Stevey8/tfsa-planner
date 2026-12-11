@@ -22,15 +22,7 @@ def use_profile(at: AppTest, key: str) -> AppTest:
     return at
 
 
-def show_wip(at: AppTest, on: bool = True) -> AppTest:
-    at.toggle(key="show_wip").set_value(on).run()
-    assert not at.exception
-    return at
-
-
 def run_mode(at: AppTest, mode: str) -> AppTest:
-    if mode.startswith("(WIP) "):
-        show_wip(at)
     at.radio(key="mode").set_value(mode).run()
     assert not at.exception
     if at.button:
@@ -149,8 +141,6 @@ def test_custom_history_start_defaults_to_eligible_year(app):
         "Baseline (late start)",
         "Custom history (beta)",
         "Future projection (beta)",
-        "(WIP) Probabilistic projection",
-        "(WIP) Portfolio",
     ],
 )
 def test_other_modes_run(app, mode):
@@ -204,39 +194,24 @@ LIVE_MODES = [
     "Custom history (beta)",
     "Future projection (beta)",
 ]
-WIP = ["(WIP) Probabilistic projection", "(WIP) Portfolio"]
 
 
-def test_wip_modes_hidden_by_default(app):
+def test_mode_picker_has_only_live_and_beta_modes(app):
     assert app.radio(key="mode").options == LIVE_MODES
-    assert app.toggle(key="show_wip").value is False
+    assert not app.toggle  # no switch for unfinished modes
 
 
-def test_wip_toggle_adds_only_wip_modes(app):
-    assert show_wip(app).radio(key="mode").options == LIVE_MODES + WIP
-    assert not any("placeholder" in option.lower() for option in LIVE_MODES + WIP)
+def test_work_in_progress_is_only_mentioned(app):
+    note = app.sidebar.expander[-1]
+    assert "Work in progress" in note.label
+    text = " ".join(c.value for c in note.caption)
+    assert "Probabilistic projection" in text and "Portfolio" in text
 
 
 def test_beta_modes_say_beta(app):
     for mode in ["Custom history (beta)", "Future projection (beta)"]:
         at = run_mode(app, mode)
         assert any(c.value.startswith("Beta:") for c in at.caption)
-
-
-def test_hiding_wip_leaves_wip_mode(app):
-    at = run_mode(app, "(WIP) Portfolio")
-    show_wip(at, on=False)
-    assert at.radio(key="mode").value == "Baseline"
-    assert at.radio(key="mode").options == LIVE_MODES
-
-
-def test_preview_query_param_shows_wip_modes():
-    at = AppTest.from_file(APP_PATH, default_timeout=60)
-    at.query_params["preview"] = "1"
-    at.run()
-    assert not at.exception
-    assert at.toggle(key="show_wip").value is True
-    assert "(WIP) Portfolio" in at.radio(key="mode").options
 
 
 def test_charts_are_touch_friendly(app):
@@ -247,11 +222,6 @@ def test_charts_are_touch_friendly(app):
     layout = json.loads(chart.spec)["layout"]
     assert layout["dragmode"] is False
     assert layout["legend"]["orientation"] == "h"
-
-
-def test_probabilistic_tab_says_in_development(app):
-    at = run_mode(app, "(WIP) Probabilistic projection")
-    assert any("being developed" in info.value for info in at.info)
 
 
 def test_overrides_example_parses(app):
