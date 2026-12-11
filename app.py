@@ -124,22 +124,32 @@ OVERRIDES_HELP = (
 )
 
 
-def data_notes(history, ticker: str, frame: pd.DataFrame) -> None:
+def data_notes(history, ticker: str, frame: pd.DataFrame, shown: set[str] | None = None) -> None:
+    """Price source, year-to-date and currency notes. Pass a shared `shown` set to skip repeats across models."""
+    shown = set() if shown is None else shown
+
+    def once(kind, text: str) -> None:
+        if text not in shown:
+            shown.add(text)
+            kind(text)
+
     if history.source == "static":
-        st.caption(f"Prices: bundled Yahoo Finance snapshot through {history.as_of}.")
+        once(st.caption, f"Prices: bundled Yahoo Finance snapshot through {history.as_of}.")
     else:
-        st.caption("Prices: fetched live from Yahoo Finance.")
+        once(st.caption, "Prices: fetched live from Yahoo Finance.")
     latest = frame.iloc[-1]
     if bool(latest["is_ytd"]):
-        st.info(
+        once(
+            st.info,
             f"{int(latest['year'])} is year-to-date ({latest['period'].split('(')[1].rstrip(')')}), "
-            "not a full year. Its return covers only that period and is not annualized."
+            "not a full year. Its return covers only that period and is not annualized.",
         )
     if history.currency != "CAD":
-        shown = history.currency or "the ticker's own trading currency"
-        st.warning(
-            f"{ticker} prices are in {shown}, not CAD. Only the ticker's percentage return is applied "
-            "to your CAD contributions; exchange-rate changes are not modelled."
+        shown_currency = history.currency or "the ticker's own trading currency"
+        once(
+            st.warning,
+            f"{ticker} prices are in {shown_currency}, not CAD. Only the ticker's percentage return is applied "
+            "to your CAD contributions; exchange-rate changes are not modelled.",
         )
 
 
@@ -195,24 +205,54 @@ def show_baseline_results(
     display_chart(chart_frame, "year", "value", title, "series", x_range=(x_start, int(frame["year"].max())))
 
 
-def ticker_and_end_year(prefix: str) -> tuple[str, int]:
+DEFAULT_TICKER = "SPY"
+# Bundled tickers in display order; Toronto-listed ones are labelled (TSX).
+BUNDLED_ORDER = ["SPY", "QQQ", "NVDA", "RY.TO", "XIU.TO"]
+
+
+def md_text(text: str) -> str:
+    """Escape $ so Markdown doesn't treat text between two amounts as a LaTeX formula."""
+    return text.replace("$", "\\$")
+
+
+def bundled_tickers_caption() -> None:
+    bundled = static_tickers()
+    ordered = [t for t in BUNDLED_ORDER if t in bundled] + sorted(t for t in bundled if t not in BUNDLED_ORDER)
+    labels = [f"{t} (TSX)" if t.endswith(".TO") else t for t in ordered]
+    st.caption("Bundled offline data: " + ", ".join(labels) + ". Other tickers are fetched live from Yahoo Finance.")
+
+
+def remember_ticker(key: str, shadow: str) -> None:
+    st.session_state[shadow] = st.session_state[key].upper().strip()
+
+
+def persisted_ticker(key: str, shadow: str, fallback: str = "_ticker") -> str:
+    """Ticker input that remembers the last value. With no value of its own yet, shows the shared ticker."""
+    st.session_state[key] = st.session_state.get(shadow) or st.session_state[fallback]
+    return st.text_input("Ticker", key=key, on_change=remember_ticker, args=(key, shadow)).upper().strip()
+
+
+def ticker_and_end_year() -> tuple[str, int]:
+    """Shared by Baseline, Baseline (late start) and Model B: the last ticker and end year entered."""
     c1, c2 = st.columns(2)
     with c1:
-        ticker = st.text_input("Ticker", value="SPY", key=f"{prefix}_ticker").upper().strip()
+        ticker = persisted_ticker("ticker", "_ticker")
     with c2:
-        end_year = st.number_input(
-            "End year", min_value=FIRST_TFSA_YEAR, max_value=2100, value=DEFAULT_END_YEAR, step=1, key=f"{prefix}_end"
-        )
-    st.caption(
-        "Bundled offline data: " + ", ".join(static_tickers()) + ". Other tickers are fetched live from Yahoo Finance."
-    )
-    return ticker, int(end_year)
+        end_year = persisted_year("End year", "end_year", "_end_year", FIRST_TFSA_YEAR, 2100)
+    bundled_tickers_caption()
+    return ticker, end_year
 
 
 # Streamlit drops a widget's state when its tab isn't shown, so values that must survive tab switches
 # live in "shadow" session keys (prefixed with _) and are copied into the widgets on each run.
-# The late start is shared by the "Baseline (late start)" tab and Model B of "Baseline comparison".
+# Baseline (late start) and Model B of Baseline comparison share the late start, ticker and end year;
+# Baseline shares the ticker and end year too, so whatever was entered last becomes the default.
 LATE_YEAR_KEY, LATE_MONTH_KEY = "late_start_year", "late_start_month"
+
+
+def init_shared_inputs() -> None:
+    st.session_state.setdefault("_ticker", DEFAULT_TICKER)
+    st.session_state.setdefault("_end_year", DEFAULT_END_YEAR)
 
 
 def reset_late_start_on_profile_change(profile) -> None:
@@ -235,8 +275,13 @@ def remember(key: str, shadow: str) -> None:
     st.session_state[shadow] = st.session_state[key]
 
 
-def persisted_year(label: str, key: str, shadow: str, min_value: int, max_value: int, help: str | None = None) -> int:
-    st.session_state[key] = min(max(int(st.session_state[shadow]), min_value), max_value)
+def persisted_year(
+    label: str, key: str, shadow: str, min_value: int, max_value: int, help: str | None = None, fallback: str | None = None
+) -> int:
+    stored = st.session_state.get(shadow)
+    if stored is None and fallback is not None:
+        stored = st.session_state[fallback]
+    st.session_state[key] = min(max(int(stored), min_value), max_value)
     return int(
         st.number_input(
             label, min_value=min_value, max_value=max_value, step=1, key=key, help=help,
@@ -258,9 +303,11 @@ def persisted_month(label: str, key: str, shadow: str) -> int:
 def first_contribution_caption(eligible: int, start_year: int, start_month: int) -> None:
     catch_up = opening_catch_up_amount(eligible, start_year)
     st.caption(
-        f"First contribution: {fmt_money(catch_up)}, all unused room from {eligible} through {start_year}, "
-        f"invested on the first trading day of {MONTH_NAMES[start_month - 1]} {start_year}. "
-        "Every later year adds that year's room in January."
+        md_text(
+            f"First contribution: {fmt_money(catch_up)}, all unused room from {eligible} through {start_year}, "
+            f"invested on the first trading day of {MONTH_NAMES[start_month - 1]} {start_year}. "
+            "Every later year adds that year's room in January."
+        )
     )
 
 
@@ -271,24 +318,35 @@ def late_start_inputs(eligible: int, end_year: int) -> tuple[int, int]:
         start_year = persisted_year("Started investing (year)", LATE_YEAR_KEY, "_late_year", eligible, max_year)
     with c2:
         start_month = persisted_month("Started investing (month)", LATE_MONTH_KEY, "_late_month")
-    st.caption("Shared with Model B in Baseline comparison. Defaults come from the selected profile.")
     first_contribution_caption(eligible, start_year, start_month)
     return start_year, start_month
 
 
-def comparison_model_inputs(name: str, end_year: int) -> tuple[int, int, int]:
-    """Eligible year and start year/month for one comparison model. Model B shares the late start."""
+def comparison_model_inputs(name: str, eligible_help: str) -> tuple[str, int, int, int, int]:
+    """Ticker, first eligible year, start year/month and end year for one comparison model.
+
+    Model B shares the ticker, end year and late start with Baseline (late start). Model A keeps its own,
+    following the shared ticker and end year until it is given its own.
+    """
     prefix = f"cmp_{name.lower()}"
-    year_key, month_key = (LATE_YEAR_KEY, LATE_MONTH_KEY) if name == "B" else (f"{prefix}_year", f"{prefix}_month")
-    year_shadow, month_shadow = ("_late_year", "_late_month") if name == "B" else (f"_{prefix}_year", f"_{prefix}_month")
     st.markdown(f"**Model {name}**")
+    if name == "B":
+        ticker = persisted_ticker(f"{prefix}_ticker", "_ticker")
+        year_key, year_shadow, month_key, month_shadow = LATE_YEAR_KEY, "_late_year", LATE_MONTH_KEY, "_late_month"
+        end_shadow, end_fallback = "_end_year", None
+    else:
+        ticker = persisted_ticker(f"{prefix}_ticker", f"_{prefix}_ticker")
+        year_key, year_shadow = f"{prefix}_year", f"_{prefix}_year"
+        month_key, month_shadow = f"{prefix}_month", f"_{prefix}_month"
+        end_shadow, end_fallback = f"_{prefix}_end", "_end_year"
     eligible = persisted_year(
-        "First eligible year", f"{prefix}_eligible", f"_{prefix}_eligible", FIRST_TFSA_YEAR, end_year, help=FIRST_YEAR_HELP
+        "First eligible year", f"{prefix}_eligible", f"_{prefix}_eligible", FIRST_TFSA_YEAR, 2100, help=eligible_help
     )
-    start_year = persisted_year("Started investing (year)", year_key, year_shadow, eligible, max(eligible, end_year))
+    start_year = persisted_year("Started investing (year)", year_key, year_shadow, eligible, 2100)
     start_month = persisted_month("Started investing (month)", month_key, month_shadow)
+    end_year = persisted_year("End year", f"{prefix}_end", end_shadow, start_year, 2100, fallback=end_fallback)
     first_contribution_caption(eligible, start_year, start_month)
-    return eligible, start_year, start_month
+    return ticker, eligible, start_year, start_month, end_year
 
 
 def first_year_rule(birth_year: int) -> str:
@@ -300,8 +358,6 @@ def first_year_rule(birth_year: int) -> str:
         f"The TFSA started in {FIRST_TFSA_YEAR}, so if both are earlier, your first eligible year is {FIRST_TFSA_YEAR}."
     )
 
-
-FIRST_YEAR_HELP = first_year_rule(1998)
 MODE_NOTES = "Open the sidebar to set your profile or pick a demo profile.  \nAssumes no withdrawals."
 
 
@@ -347,16 +403,15 @@ with st.sidebar:
         max_value=2100,
         value=default_first_year,
         step=1,
-    )
-    st.caption(
-        first_year_rule(int(birth_year_input))
-        + " The default assumes you were a resident by 18; change it if you arrived later."
-    )
-    st.caption(
-        f"Room uses official CRA limits through {LAST_CONFIRMED_ROOM_YEAR}; "
-        f"later years assume C${FUTURE_ROOM_ASSUMPTION:,.0f}/year."
+        help=first_year_rule(int(birth_year_input))
+        + " The default assumes you were a resident by 18; change it if you arrived later.\n\n"
+        + md_text(
+            f"Room uses official CRA limits through {LAST_CONFIRMED_ROOM_YEAR}; "
+            f"later years assume C${FUTURE_ROOM_ASSUMPTION:,.0f}/year."
+        ),
     )
     eligible = int(first_year_input)
+    init_shared_inputs()
     reset_late_start_on_profile_change(profile)
     reset_comparison_on_eligibility_change(profile, eligible)
 
@@ -371,10 +426,10 @@ if "_wip_picked" in st.session_state:
 
 if mode == BASELINE:
     mode_header("Baseline: invest from your first eligible year")
-    ticker, end_year = ticker_and_end_year("baseline")
+    ticker, end_year = ticker_and_end_year()
     st.write(
         f"Starts in your first eligible year ({eligible}) and invests each year's full TFSA room on the "
-        "first trading day of January. For a later start, use Baseline (late start)."
+        "first trading day of January. For a later start, open the sidebar and pick the Baseline (late start) mode."
     )
     if st.button("Run baseline simulation", type="primary"):
         try:
@@ -386,7 +441,7 @@ if mode == BASELINE:
 
 elif mode == LATE_START:
     mode_header("Baseline (late start): eligible earlier, started investing later")
-    ticker, end_year = ticker_and_end_year("late")
+    ticker, end_year = ticker_and_end_year()
     start_year, start_month = late_start_inputs(eligible, end_year)
     if st.button("Run late-start simulation", type="primary"):
         try:
@@ -407,55 +462,63 @@ elif mode == LATE_START:
 elif mode == COMPARISON:
     mode_header("Baseline comparison")
     st.write(
-        "Two Baseline runs on the same ticker, each with its own first eligible year and start date. By default "
-        f"**Model A** invests on time from January {eligible} and **Model B** uses your late start, so the gap "
-        "is the cost of time out of the market. A model that starts after its eligible year puts all the "
+        "Two Baseline runs side by side, each with its own ticker, first eligible year, start date and end year. "
+        f"By default **Model A** invests on time from January {eligible} and **Model B** uses your late start, so "
+        "the gap is the cost of time out of the market. A model that starts after its eligible year puts all the "
         "skipped room in at once."
     )
-    ticker, end_year = ticker_and_end_year("compare")
+    bundled_tickers_caption()
+    eligible_help = first_year_rule(int(birth_year_input))
     col_a, col_b = st.columns(2)
     with col_a:
-        a_eligible, a_year, a_month = comparison_model_inputs("A", end_year)
+        inputs_a = comparison_model_inputs("A", eligible_help)
     with col_b:
-        b_eligible, b_year, b_month = comparison_model_inputs("B", end_year)
-        st.caption("Model B's start is shared with the Baseline (late start) tab.")
+        inputs_b = comparison_model_inputs("B", eligible_help)
     if st.button("Run comparison", type="primary"):
         try:
-            history = get_price_history(ticker, min(a_year, b_year), end_year)
             models = {}
-            for name, (elig, year, month) in {"A": (a_eligible, a_year, a_month), "B": (b_eligible, b_year, b_month)}.items():
+            for name, (ticker, elig, year, month, end) in {"A": inputs_a, "B": inputs_b}.items():
+                history = get_price_history(ticker, year, end)
                 frame = simulate_baseline_investment(
-                    ticker, year, end_year, price_history=history, eligible_year=elig, start_month=month
+                    ticker, year, end, price_history=history, eligible_year=elig, start_month=month
                 )
-                label = f"Model {name} (eligible {elig}, from {MONTH_NAMES[month - 1]} {year})"
-                models[name] = (label, frame)
-            (label_a, frame_a), (label_b, frame_b) = models["A"], models["B"]
-            a_final = float(frame_a.iloc[-1]["year_end_value"])
-            b_final = float(frame_b.iloc[-1]["year_end_value"])
-            ytd = " (YTD)" if bool(frame_a.iloc[-1]["is_ytd"]) else ""
+                label = f"Model {name} ({ticker}, eligible {elig}, from {MONTH_NAMES[month - 1]} {year})"
+                models[name] = {"label": label, "ticker": ticker, "frame": frame, "history": history}
+            frame_a, frame_b = models["A"]["frame"], models["B"]["frame"]
+
+            def final(frame: pd.DataFrame, column: str) -> float:
+                return float(frame.iloc[-1][column])
+
+            def ytd(frame: pd.DataFrame) -> str:
+                return " (YTD)" if bool(frame.iloc[-1]["is_ytd"]) else ""
+
             top = st.columns(3)
-            top[0].metric(f"Model A: final balance{ytd}", fmt_money_whole(a_final))
-            top[1].metric(f"Model B: final balance{ytd}", fmt_money_whole(b_final))
-            top[2].metric("Difference (A − B)", fmt_money_whole(a_final - b_final))
+            top[0].metric(f"Model A: final balance{ytd(frame_a)}", fmt_money_whole(final(frame_a, "year_end_value")))
+            top[1].metric(f"Model B: final balance{ytd(frame_b)}", fmt_money_whole(final(frame_b, "year_end_value")))
+            top[2].metric(
+                "Difference (A − B)",
+                fmt_money_whole(final(frame_a, "year_end_value") - final(frame_b, "year_end_value")),
+            )
             bottom = st.columns(3)
-            bottom[0].metric("Model A: total contributed", fmt_money_whole(float(frame_a.iloc[-1]["cumulative_contributions"])))
-            bottom[1].metric("Model B: total contributed", fmt_money_whole(float(frame_b.iloc[-1]["cumulative_contributions"])))
+            bottom[0].metric("Model A: total contributed", fmt_money_whole(final(frame_a, "cumulative_contributions")))
+            bottom[1].metric("Model B: total contributed", fmt_money_whole(final(frame_b, "cumulative_contributions")))
 
             def pct(value: float) -> str:
                 return "n/a" if pd.isna(value) else f"{value * 100:,.2f}%"
 
-            last_year = int(frame_a.iloc[-1]["year"])
             returns_rows = []
-            for label, result in models.values():
+            for model in models.values():
+                result = model["frame"]
                 annual = annualized_returns(result)
                 returns_rows.append(
                     {
-                        "model": label,
+                        "model": model["label"],
                         "period": f"{annual['start_date']:%b %Y} – {annual['end_date']:%b %Y}",
                         "years": round(annual["years"], 2),
                         "avg annual return (time-weighted)": pct(annual["time_weighted"]),
                         "money-weighted (IRR)": pct(annual["money_weighted"]),
-                        f"{last_year} return{ytd}": pct(float(result.iloc[-1]["year_over_year_return"])),
+                        "final year": f"{int(result.iloc[-1]['year'])}{ytd(result)}",
+                        "final-year return": pct(float(result.iloc[-1]["year_over_year_return"])),
                     }
                 )
             st.dataframe(pd.DataFrame(returns_rows).set_index("model"), width="stretch")
@@ -463,21 +526,21 @@ elif mode == COMPARISON:
                 "Time-weighted: the ticker's compound annual growth from each model's first buy to the end of the data. "
                 "Money-weighted (IRR): the annual rate the actual contributions earned, given when each went in."
             )
-            data_notes(history, ticker, frame_a)
+            shown_notes: set[str] = set()
+            for model in models.values():
+                data_notes(model["history"], model["ticker"], model["frame"], shown_notes)
 
-            chart = pd.concat(
-                [
-                    frame_a[["year", "year_end_value"]].assign(series="Model A"),
-                    frame_b[["year", "year_end_value"]].assign(series="Model B"),
-                    frame_a[["year", "cumulative_contributions"]]
+            series = []
+            for name, model in models.items():
+                frame = model["frame"]
+                series.append(frame[["year", "year_end_value"]].assign(series=f"Model {name} ({model['ticker']})"))
+                series.append(
+                    frame[["year", "cumulative_contributions"]]
                     .rename(columns={"cumulative_contributions": "year_end_value"})
-                    .assign(series="Contributions (A)"),
-                    frame_b[["year", "cumulative_contributions"]]
-                    .rename(columns={"cumulative_contributions": "year_end_value"})
-                    .assign(series="Contributions (B)"),
-                ]
-            )
-            display_chart(chart, "year", "year_end_value", f"Model A vs Model B for {ticker}", "series")
+                    .assign(series=f"Contributions ({name})")
+                )
+            chart_title = f"Model A ({models['A']['ticker']}) vs Model B ({models['B']['ticker']})"
+            display_chart(pd.concat(series), "year", "year_end_value", chart_title, "series")
 
             merged = (
                 frame_a[["year", "period", "contribution", "year_end_value"]]
@@ -515,9 +578,9 @@ elif mode == CUSTOM_HISTORY:
     annual_mode = st.radio("Annual contribution mode", ["TFSA room", "Manual annual amount"], horizontal=True)
     overrides_raw = st.text_area("Year overrides as JSON", value="{}", height=120, help=OVERRIDES_HELP)
     st.caption(
-        'Example: `{"2021": 3000, "2022": 0, "2024": 10000}` means you contributed C$3,000 in 2021, '
-        "skipped 2022, and put in C$10,000 in 2024 (e.g. room carried over from 2022). "
-        "Years are in quotes; amounts are plain numbers in CAD, without $ or commas."
+        'Example: `{"2021": 3000, "2022": 0, "2024": 10000}` means you contributed C\\$3,000 in 2021, '
+        "skipped 2022, and put in C\\$10,000 in 2024 (e.g. room carried over from 2022). "
+        "Years are in quotes; amounts are plain numbers in CAD, without \\$ or commas."
     )
 
     opening_amount = None

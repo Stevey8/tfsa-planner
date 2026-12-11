@@ -50,7 +50,10 @@ def test_baseline_mode_runs_on_bundled_data(app):
 
 
 def test_first_eligible_year_help_text(app):
-    rule = next(c.value for c in app.sidebar.caption if "became a Canadian resident" in c.value)
+    field = next(n for n in app.sidebar.number_input if n.label == "First eligible contribution year")
+    rule = field.help
+    assert not any("became a Canadian resident" in c.value for c in app.sidebar.caption)  # tooltip only
+    assert "official CRA limits through 2027" in rule and "C\\$7,500/year" in rule
     assert "whichever is later" in rule
     assert "1. the year you turned 18 (e.g. 2016 if born in 1998" in rule  # default demo profile
     assert "if both are earlier, your first eligible year is 2009" in rule
@@ -86,7 +89,10 @@ def test_comparison_shows_both_models(app):
     assert labels[:3] == ["Model A: final balance (YTD)", "Model B: final balance (YTD)", "Difference (A − B)"]
     returns = at.dataframe[0].value
     assert len(returns) == 2 and returns.index[0].startswith("Model A")
-    assert {"period", "avg annual return (time-weighted)", "money-weighted (IRR)", "2026 return (YTD)"} <= set(returns.columns)
+    assert {"period", "avg annual return (time-weighted)", "money-weighted (IRR)", "final year", "final-year return"} <= set(
+        returns.columns
+    )
+    assert returns["final year"].iloc[0] == "2026 (YTD)"
     assert returns["period"].iloc[0].endswith("Nov 2026")
 
 
@@ -269,3 +275,69 @@ def test_overrides_example_parses(app):
     example = next(c.value for c in at.caption if c.value.startswith("Example:"))
     snippet = example.split("`")[1]
     assert parse_year_amount_overrides(snippet) == {2021: 3000.0, 2022: 0.0, 2024: 10000.0}
+
+
+def test_comparison_models_take_their_own_tickers_and_end_years(app):
+    at = run_mode(app, "Baseline comparison")
+    at.text_input(key="cmp_a_ticker").set_value("qqq").run()
+    at.number_input(key="cmp_a_end").set_value(2024).run()
+    at.text_input(key="cmp_b_ticker").set_value("XIU.TO").run()
+    at.button[0].click().run()
+    assert not at.exception and not at.error, [e.value for e in at.error]
+    labels = at.dataframe[0].value.index.tolist()
+    assert labels[0].startswith("Model A (QQQ,") and labels[1].startswith("Model B (XIU.TO,")
+    assert at.dataframe[0].value["final year"].tolist() == ["2024", "2026 (YTD)"]
+
+
+def test_ticker_defaults_to_spy_and_remembers_last_entry(app):
+    assert app.text_input(key="ticker").value == "SPY"
+    app.text_input(key="ticker").set_value("nvda").run()
+    app.selectbox(key="mode").select("Baseline (late start)").run()
+    assert app.text_input(key="ticker").value == "NVDA"
+    app.number_input(key="end_year").set_value(2024).run()
+    app.selectbox(key="mode").select("Baseline comparison").run()
+    # Model B follows the late-start tab; Model A follows the shared ticker until it gets its own.
+    assert app.text_input(key="cmp_b_ticker").value == "NVDA"
+    assert app.number_input(key="cmp_b_end").value == 2024
+    assert app.text_input(key="cmp_a_ticker").value == "NVDA"
+    app.text_input(key="cmp_a_ticker").set_value("QQQ").run()
+    app.text_input(key="cmp_b_ticker").set_value("SPY").run()
+    assert app.text_input(key="cmp_a_ticker").value == "QQQ"
+    app.selectbox(key="mode").select("Baseline").run()
+    assert app.text_input(key="ticker").value == "SPY"
+
+
+def test_comparison_has_no_shared_ticker_row(app):
+    app.selectbox(key="mode").select("Baseline comparison").run()
+    keys = [t.key for t in app.text_input]
+    assert keys == ["cmp_a_ticker", "cmp_b_ticker"]
+    assert not any("shared with" in c.value.lower() for c in app.caption)
+
+
+def test_bundled_tickers_listed_in_order(app):
+    caption = next(c.value for c in app.caption if c.value.startswith("Bundled offline data"))
+    assert "SPY, QQQ, NVDA, RY.TO (TSX), XIU.TO (TSX)." in caption
+
+
+def test_late_start_has_no_shared_note_and_baseline_points_to_sidebar(app):
+    assert any("open the sidebar and pick the Baseline (late start) mode" in m.value for m in app.markdown)
+    app.selectbox(key="mode").select("Baseline (late start)").run()
+    assert not any("Shared with Model B" in c.value for c in app.caption)
+
+
+def test_dollar_amounts_are_escaped_in_markdown(app):
+    """Two unescaped $ in one Markdown string render the text between them as LaTeX."""
+    for mode in ["Baseline (late start)", "Custom history (beta)"]:
+        app.selectbox(key="mode").select(mode).run()
+        for element in list(app.caption) + list(app.markdown):
+            assert "$" not in element.value.replace("\\$", ""), element.value
+
+
+def test_comparison_notes_are_not_repeated(app):
+    at = run_mode(app, "Baseline comparison")
+    at.text_input(key="cmp_a_ticker").set_value("QQQ").run()
+    at.button[0].click().run()
+    captions = [c.value for c in at.caption if c.value.startswith("Prices:")]
+    assert len(captions) == len(set(captions)) == 1
+    assert len([i for i in at.info if "year-to-date" in i.value]) == 1
+    assert sorted(w.value.split()[0] for w in at.warning) == ["QQQ", "SPY"]  # one currency note per ticker

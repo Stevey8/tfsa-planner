@@ -7,7 +7,8 @@ A Streamlit app for planning a Canadian **TFSA** (Tax-Free Savings Account).
 **Why:** Most Canadians don't know how much TFSA room they've built up, or what waiting a few years
 really costs. Pick a profile and a ticker, then click Run.
 
-Profile and mode are in the sidebar (on a phone, tap **»** at the top left). Each profile's details
+Profile and mode are in the sidebar (on a phone, tap **»** at the top left). The ticker defaults to
+SPY, and the app remembers the last ticker, end year and late start you entered as you switch modes. Each profile's details
 (birth year, the year it turns 18, first eligible year, investing start) show under the profile
 picker. The layout works on phones and laptops.
 
@@ -29,12 +30,11 @@ The calculations are deterministic (fixed formulas, no randomness). There is no 
   The first contribution is all unused room from X through Y, invested on the first trading day of
   month M. Every later year adds that year's room in January. A mid-year first year is flagged as a
   partial year (e.g. "From Jul, 6 of 12 months").
-- **Baseline comparison:** two Baseline models (A and B) on the same ticker, each with its own first
-  eligible year and start year/month. By default both use the sidebar's first eligible year: Model A
-  invests on time (January of that year) and Model B uses your late start, so the gap in final
-  balance is the cost of time out of the market. Change either model's eligible year to compare,
-  say, arriving in Canada in two different years. The inputs persist while you switch modes and
-  reset when you change the profile or the sidebar's eligible year.
+- **Baseline comparison:** two Baseline models (A and B) side by side, each with its own ticker, first
+  eligible year, start year/month and end year, so you can compare tickers as well as start dates.
+  By default both use the selected profile: Model A invests on time (January of the first eligible
+  year) and Model B uses the profile's late start, so the gap in final balance is the cost of time
+  out of the market.
 - **Custom history (beta):** the free-form tab. From your actual contribution history (catch-up or
   manual first amount, room or manual yearly amounts, per-year overrides) and today's balance, solves
   for the single annual return you effectively earned. Use it for irregular histories that the
