@@ -118,3 +118,44 @@ def test_money_weighted_differs_from_time_weighted_with_uneven_flows():
     result = annualized_returns(frame)
     assert result["time_weighted"] == pytest.approx(2 ** (1 / 4) - 1)
     assert result["money_weighted"] > result["time_weighted"]
+
+
+# --- end month ---
+
+
+def test_end_month_values_the_final_year_at_that_month_end():
+    from tfsa_planner.core import annualized_returns
+
+    hist = monthly_prices(range(2023, 2025), price=lambda d: 100 + d.month + 12 * (d.year - 2023))
+    frame = simulate_baseline_investment("TEST", 2023, 2024, price_history=hist, end_month=6)
+    last = frame.iloc[-1]
+    assert str(last["valued_through"]) == "2024-06-30"
+    assert str(last["year_end_date"]) == "2024-07-01"  # bundled-style data: next month's first trading day
+    assert last["year_fraction"] == pytest.approx(6 / 12)
+    assert last["period"] == "To 2024-06-30 (6 of 12 months)"
+    assert bool(last["is_partial_year"]) and not bool(last["is_ytd"])
+    assert str(annualized_returns(frame)["end_date"].date()) == "2024-06-30"
+
+
+def test_start_and_end_month_in_the_same_year():
+    frame = simulate_baseline_investment(
+        "TEST", 2024, 2024, price_history=monthly_prices(range(2024, 2025)), start_month=3, end_month=6
+    )
+    assert frame.iloc[0]["period"] == "Mar to 2024-06-30 (4 of 12 months)"
+    with pytest.raises(ValueError, match="end month can't be before the start month"):
+        simulate_baseline_investment(
+            "TEST", 2024, 2024, price_history=monthly_prices(range(2024, 2025)), start_month=6, end_month=3
+        )
+
+
+def test_month_end_price_prefers_the_last_trading_day_with_daily_data():
+    from tfsa_planner.core import month_end_price
+
+    daily = pd.Series({pd.Timestamp("2024-06-27"): 1.0, pd.Timestamp("2024-06-28"): 2.0, pd.Timestamp("2024-07-01"): 3.0})
+    assert month_end_price(daily, 2024, 6) == (pd.Timestamp("2024-06-28"), 2.0)
+
+
+def test_ending_at_the_bundled_cutoff_month_is_year_to_date():
+    frame = simulate_baseline_investment("SPY", 2025, 2026, end_month=11)
+    last = frame.iloc[-1]
+    assert bool(last["is_ytd"]) and last["period"] == "YTD to 2026-11-30 (11 of 12 months)"

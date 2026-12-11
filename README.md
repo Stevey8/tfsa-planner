@@ -8,7 +8,8 @@ A Streamlit app for planning a Canadian **TFSA** (Tax-Free Savings Account).
 really costs. Pick a profile and a ticker, then click Run.
 
 Profile and mode are in the sidebar (on a phone, tap **»** at the top left). The ticker defaults to
-SPY (the **?** next to it lists the bundled tickers), and the app remembers the last ticker, end year and late start you entered as you switch modes. Each profile's details
+SPY (the **?** next to it lists the bundled tickers), and the app remembers the last ticker, end date and late start you entered as you switch modes. The
+end date (year and month) defaults to the last complete month. Each profile's details
 (birth year, the year it turns 18, first eligible year, investing start) show under the profile
 picker. The layout works on phones and laptops.
 
@@ -30,9 +31,9 @@ The calculations are deterministic (fixed formulas, no randomness). There is no 
   The first contribution is all unused room from X through Y, invested on the first trading day of
   month M. Every later year adds that year's room in January. A mid-year first year is flagged as a
   partial year (e.g. "From Jul, 6 of 12 months").
-- **Baseline comparison:** two Baseline models (A and B) side by side, each with its own ticker, first
-  eligible year, start year/month and end year, so you can compare tickers as well as start dates.
-  By default both use the selected profile: Model A invests on time (January of the first eligible
+- **Baseline comparison:** two Baseline models (A and B) side by side, each with its own ticker,
+  start year/month and end year/month, so you can compare tickers as well as start and end dates.
+  Both use the sidebar's first eligible year. By default, Model A invests on time (January of that
   year) and Model B uses the profile's late start, so the gap in final balance is the cost of time
   out of the market.
 - **TFSA room by year:** a reference table of the official CRA annual limits since 2009, with the
@@ -67,9 +68,12 @@ will become beta modes once they work.
   and announced by CRA each November. Indexation has never lowered it, so 7,500 works as a
   conservative floor. Add each new limit to the table when CRA announces it.
 - **Timing:** contributions are one lump sum per year at the start of the year, and returns compound annually.
+- **End month:** the final year is valued at the end of the chosen end month. An end before December
+  makes it a partial year (e.g. "to Jun 2024", 6 of 12 months); its return covers only that part and
+  is not annualized. Bundled data has one price per month, so a month-end value uses the first
+  trading day of the next month.
 - **Current year:** when price data stops before Dec 31 (bundled files stop at the last complete
-  month), the final year is marked **year-to-date**. Its return covers only the elapsed part of the
-  year (e.g. 11 of 12 months through Nov 30) and is not annualized.
+  month), the final year is marked **year-to-date** (e.g. 11 of 12 months through Nov 30).
 - **Ticker currency:** Baseline applies a ticker's percentage return to CAD contributions. Prices
   for US tickers (SPY, QQQ, NVDA) are shown in USD and labelled as such; exchange-rate changes are
   not modelled.

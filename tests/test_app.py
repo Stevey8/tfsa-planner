@@ -16,8 +16,17 @@ LIVE_MODES = [
     "Custom history (beta)",
     "Future projection (beta)",
 ]
-# Modes that start with the shared grey notes (the room page is plain reference).
-PLANNING_MODES = [m for m in LIVE_MODES if m != "TFSA room by year"]
+SIDEBAR_NOTE = "Open the sidebar to set your profile or pick a demo profile."
+WITHDRAWAL_NOTE = "Assumes no withdrawals."
+BETA_NOTE = "Beta: this mode works, but its inputs and results may still change."
+# The grey notes under each mode's title (the room page is plain reference).
+MODE_NOTES = {
+    "Baseline": [SIDEBAR_NOTE, WITHDRAWAL_NOTE],
+    "Baseline (late start)": [SIDEBAR_NOTE],
+    "Baseline comparison": [],
+    "Custom history (beta)": [SIDEBAR_NOTE, BETA_NOTE],
+    "Future projection (beta)": [SIDEBAR_NOTE, BETA_NOTE],
+}
 WIP = ["(WIP) Probabilistic projection", "(WIP) Portfolio", "(WIP) Withdrawals"]
 BUNDLED_HELP = "Bundled offline data: SPY, QQQ, NVDA, RY.TO (TSX), XIU.TO (TSX)."
 
@@ -119,13 +128,40 @@ def test_wip_greying_css_targets_only_the_mode_dropdown(app):
     assert "pointer-events: none" in css
 
 
-@pytest.mark.parametrize("mode", PLANNING_MODES)
+@pytest.mark.parametrize("mode", list(MODE_NOTES))
 def test_every_planning_mode_runs_with_its_notes(app, mode):
     at = run_mode(app, mode)
     assert not at.error, [e.value for e in at.error]
-    notes = next(c.value for c in at.main.caption if "Assumes no withdrawals" in c.value)
-    assert notes.startswith("Open the sidebar to set your profile or pick a demo profile.")
-    assert ("Beta: this mode works" in notes) == mode.endswith("(beta)")
+    notes = [c.value for c in at.main.caption if SIDEBAR_NOTE in c.value or WITHDRAWAL_NOTE in c.value or BETA_NOTE in c.value]
+    assert notes == (["  \n".join(MODE_NOTES[mode])] if MODE_NOTES[mode] else [])
+
+
+def test_end_month_defaults_to_last_complete_month_and_pairs_stay_on_one_line(app):
+    # Today's last complete month, capped at the bundled data cutoff (2026-11-30).
+    assert app.number_input(key="end_year").value == 2026
+    assert app.selectbox(key="end_month").value == 11
+    css = next(h.proto.body for h in app.get("html") if "st-key-pair_" in h.proto.body)
+    assert "flex-wrap: nowrap" in css
+
+
+def test_baseline_ending_in_december_is_a_full_final_year(app):
+    app.number_input(key="end_year").set_value(2024).run()
+    app.selectbox(key="end_month").select(12).run()
+    at = run_mode(app, "Baseline")
+    assert not at.error, [e.value for e in at.error]
+    assert at.metric[0].label == "Final balance" and at.metric[3].label == "2024 return"
+    assert not at.info  # no partial-year note
+
+
+def test_baseline_with_an_earlier_end_month(app):
+    app.number_input(key="end_year").set_value(2024).run()
+    app.selectbox(key="end_month").select(6).run()
+    at = run_mode(app, "Baseline")
+    assert not at.error, [e.value for e in at.error]
+    assert at.metric[0].label == "Final balance (to Jun 2024)"
+    assert at.metric[3].label == "2024 return (to Jun 2024)"
+    assert any("2024 stops at the end of Jun (6 of 12 months)" in i.value for i in at.info)
+    assert not any("year-to-date" in i.value for i in at.info)
 
 
 def test_room_reference_page(app):
@@ -238,14 +274,14 @@ def test_comparison_layout_and_defaults(app):
     at = select_mode(app, "Baseline comparison")
     assert "Two Baseline runs side by side for easier comparison." in [m.value for m in at.markdown]
     assert [t.key for t in at.text_input] == ["cmp_a_ticker", "cmp_b_ticker"]  # no shared ticker row
+    assert not any(n.label == "First eligible year" for n in at.main.number_input)  # both use the sidebar's
     assert not any("shared with" in c.value.lower() for c in at.caption)
-    # Model A: on time from the profile's eligible year. Model B: the profile's late start.
-    assert at.number_input(key="cmp_a_eligible").value == 2016
-    assert at.number_input(key="cmp_a_year").value == 2016
-    assert at.selectbox(key="cmp_a_month").value == 1
-    assert at.number_input(key="cmp_b_eligible").value == 2016
-    assert at.number_input(key="late_start_year").value == 2019
-    assert at.selectbox(key="late_start_month").value == 9
+    # Model A: on time from the profile's eligible year. Model B: the profile's late start. Both end Nov 2026.
+    assert (at.number_input(key="cmp_a_year").value, at.selectbox(key="cmp_a_month").value) == (2016, 1)
+    assert (at.number_input(key="late_start_year").value, at.selectbox(key="late_start_month").value) == (2019, 9)
+    for model in ("a", "b"):
+        assert at.number_input(key=f"cmp_{model}_end").value == 2026
+        assert at.selectbox(key=f"cmp_{model}_end_month").value == 11
     note_a = next(c.value for c in at.caption if c.value.startswith("First contribution:"))
     assert "(the room for 2016)" in note_a
 
@@ -264,27 +300,28 @@ def test_comparison_default_run(app):
     assert returns["period"].iloc[0].endswith("Nov 2026")
 
 
-def test_comparison_models_take_their_own_eligible_years(app):
+def test_comparison_models_take_their_own_start_and_end(app):
     at = select_mode(app, "Baseline comparison")
-    at.number_input(key="cmp_a_eligible").set_value(2012).run()
-    at.number_input(key="cmp_a_year").set_value(2012).run()
-    at.number_input(key="cmp_b_eligible").set_value(2018).run()
+    at.number_input(key="cmp_a_end").set_value(2020).run()
+    at.selectbox(key="cmp_a_end_month").select(12).run()
     at.number_input(key="late_start_year").set_value(2018).run()
     at.selectbox(key="late_start_month").select(1).run()
     at.button[0].click().run()
-    assert not at.exception and not at.error
+    assert not at.exception and not at.error, [e.value for e in at.error]
     contributed = {m.label: money(m.value) for m in at.metric}
-    # A was eligible earlier, so it has more room and contributes more than B.
-    assert contributed["Model A: total contributed"] > contributed["Model B: total contributed"]
+    assert contributed["Model A: total contributed"] == 5500 * 3 + 6000 * 2  # 2016-2020 room
+    assert at.metric[0].label == "Model A: final balance"  # A ends Dec 2020: a full final year
     table = at.dataframe[1].value
-    assert table["year"].min() == 2012
+    assert table["year"].min() == 2016 and table["year"].max() == 2026
     assert (table.loc[table["year"] < 2018, "period (B)"] == "Not started").all()
+    assert (table.loc[table["year"] > 2020, "period (A)"] == "Not started").all()
 
 
 def test_comparison_models_take_their_own_tickers_and_end_years(app):
     at = select_mode(app, "Baseline comparison")
     at.text_input(key="cmp_a_ticker").set_value("qqq").run()
     at.number_input(key="cmp_a_end").set_value(2024).run()
+    at.selectbox(key="cmp_a_end_month").select(12).run()
     at.text_input(key="cmp_b_ticker").set_value("XIU.TO").run()
     at.button[0].click().run()
     assert not at.exception and not at.error, [e.value for e in at.error]
@@ -305,10 +342,12 @@ def test_comparison_notes_are_not_repeated(app):
 
 def test_comparison_inputs_survive_mode_switch(app):
     select_mode(app, "Baseline comparison")
-    app.number_input(key="cmp_a_eligible").set_value(2011).run()
+    app.number_input(key="cmp_a_year").set_value(2018).run()
+    app.selectbox(key="cmp_a_end_month").select(6).run()
     select_mode(app, "Baseline")
     select_mode(app, "Baseline comparison")
-    assert app.number_input(key="cmp_a_eligible").value == 2011
+    assert app.number_input(key="cmp_a_year").value == 2018
+    assert app.selectbox(key="cmp_a_end_month").value == 6
 
 
 # --- Custom history (beta) and Markdown safety ---
